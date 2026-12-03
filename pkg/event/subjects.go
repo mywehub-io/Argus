@@ -44,6 +44,10 @@ const (
 	// These are emitted when a node finishes execution on a worker.
 	SubjectNodeEnded = "OBSERVE.WORKFLOW.NODE.ENDED"
 
+	// SubjectSegmentSettled is the subject for segment.settled events: a plan v3 segment's status
+	// rows, emitted by Zeus once it accepts the segment's result or gives the segment up.
+	SubjectSegmentSettled = "OBSERVE.WORKFLOW.SEGMENT.SETTLED"
+
 )
 
 // SubjectForEventType returns the NATS subject for a given event type.
@@ -64,6 +68,8 @@ func SubjectForEventType(eventType string) string {
 		return SubjectNodeStarted
 	case TypeNodeEnded:
 		return SubjectNodeEnded
+	case TypeSegmentSettled:
+		return SubjectSegmentSettled
 	default:
 		return ""
 	}

@@ -26,6 +26,10 @@ const (
 	// TypeNodeEnded is a Level 3 node lifecycle event emitted when a node
 	// finishes execution on a worker. Payload: EndNode.
 	TypeNodeEnded = "node.ended"
+	// TypeSegmentSettled is a Level 2 event Zeus emits once it accepts a plan v3 segment's result,
+	// or gives the segment up: one status row per node of the segment, from which Athena settles
+	// node status (workplans/segments-and-arrays contract §3.6). Payload: SegmentSettled.
+	TypeSegmentSettled = "segment.settled"
 )
 
 // Event is the universal observation event structure.
@@ -209,7 +213,7 @@ func (e *Event) Validate() error {
 			return ErrMissingWorkflowID
 		}
 
-	case TypeWorkflowStarted, TypeRunStarted, TypeRunEnded:
+	case TypeWorkflowStarted, TypeRunStarted, TypeRunEnded, TypeSegmentSettled:
 		if e.WorkflowID == "" {
 			return ErrMissingWorkflowID
 		}
@@ -417,3 +421,43 @@ type PortFile struct {
 	File      FileRef `json:"file"`
 }
 
+// SegmentSettled is the data payload of segment.settled (contract §3.6): the segment's status rows,
+// one per node of the segment. A row holds references only, never a payload.
+type SegmentSettled struct {
+	SegmentID   string       `json:"segmentId"`
+	ExecutionID string       `json:"executionId"`
+	Attempt     int          `json:"attempt"`
+	PlanHash    string       `json:"planHash"`
+	Rows        []SettledRow `json:"rows"`
+}
+
+// SettledRow is one node's status row. Its JSON is Icarus's execspec/segment NodeStatusRow
+// (contract §3.3), so a producer can marshal either; Argus keeps its own copy so it takes no
+// dependency on Icarus.
+type SettledRow struct {
+	NodeID         string         `json:"nodeId"`
+	Status         string         `json:"status"` // "success" | "failed" | "skipped" | "not_run"
+	SkipReason     string         `json:"skipReason,omitempty"`
+	StartedAtMs    int64          `json:"startedAtMs,omitempty"`
+	EndedAtMs      int64          `json:"endedAtMs,omitempty"`
+	Attempt        int            `json:"attempt"`
+	Restored       bool           `json:"restored,omitempty"`
+	ItemsIn        int64          `json:"itemsIn,omitempty"`
+	ItemsOut       int64          `json:"itemsOut,omitempty"`
+	ItemsFiltered  int64          `json:"itemsFiltered,omitempty"`
+	ErrorCode      string         `json:"errorCode,omitempty"`
+	ErrorMessage   string         `json:"errorMessage,omitempty"`
+	Retryable      bool           `json:"retryable,omitempty"`
+	ErrorItemPath  []int          `json:"errorItemPath,omitempty"`
+	OutputDocument string         `json:"outputDocument,omitempty"`
+	OutputArchive  string         `json:"outputArchive,omitempty"`
+	ItemLines      string         `json:"itemLines,omitempty"`
+	Events         []SettledEvent `json:"events,omitempty"`
+}
+
+// SettledEvent is one typed event output of a row (contract §3.4).
+type SettledEvent struct {
+	Port  string `json:"port"`
+	Fired bool   `json:"fired"`
+	Count int64  `json:"count,omitempty"`
+}
