@@ -40,6 +40,20 @@ Consumers distinguish them by attempting to parse `Data` as `TriggerWorkflow` fi
 Nodes that never ran (e.g. downstream embedded nodes after an upstream failure) must **not**
 emit `node.ended` — omit rather than send a synthetic terminal event.
 
+A node with empty input still emits `node.started`, with an empty `input` payload and no document,
+so its start time is recorded.
+
+### Segment status rows
+
+| Type constant | NATS subject | Payload struct | Required fields |
+|---|---|---|---|
+| `TypeSegmentSettled` | `OBSERVE.WORKFLOW.SEGMENT.SETTLED` | `SegmentSettled` | `client_id`, `workflow_id`, `run_id` |
+
+Zeus emits `segment.settled` once it accepts a plan v3 segment's result, or gives the segment up. It
+carries one `SettledRow` per node of the segment (status, times, error code and message, output
+document reference, typed events), never a payload. A consumer applies the rows idempotently: the
+same rows applied twice change nothing.
+
 ## Event struct
 
 ```go

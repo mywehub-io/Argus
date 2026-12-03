@@ -191,14 +191,20 @@ func (e *ArgusNodeStartEmitter) EmitNodeStart(ctx context.Context, params NodeSt
 		)
 		return nil
 	}
-	if len(params.Input) == 0 {
-		return nil
-	}
-
 	target := DocumentTarget{WorkflowID: params.WorkflowID, RunID: params.RunID, NodeID: params.NodeID, Direction: DirectionInput}
 	startedAt := time.Now()
 	send := func(ctx context.Context, payload *event.Payload) error {
 		return e.send(ctx, params, startedAt, payload)
+	}
+	// A node with empty input still started: its node.started goes without an input document, so
+	// Athena has its start time (workplans/segments-and-arrays phase 7 step 9). On a lane it keeps
+	// its place in the chain; nothing is written.
+	if len(params.Input) == 0 {
+		if lane := LaneFrom(ctx); lane != nil {
+			return lane.submit(ctx, laneJob{writer: e.documents, target: target, submitted: startedAt, send: send,
+				build: func(context.Context) ([]byte, error) { return nil, nil }})
+		}
+		return send(ctx, &event.Payload{})
 	}
 	if lane := LaneFrom(ctx); lane != nil {
 		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: params.Input, submitted: startedAt, send: send})
