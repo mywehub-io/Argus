@@ -28,6 +28,8 @@ type NodeEndEmitParams struct {
 	HasError      bool
 	ErrorMessage  string
 	ContainsNodes []string
+	// ItemsIn, ItemsOut and ItemsFiltered are a loop node's item counts (contract §3.7).
+	ItemsIn, ItemsOut, ItemsFiltered int64
 }
 
 // ArgusNodeEndEmitter implements NodeEndEmitter using Argus observer.
@@ -118,6 +120,9 @@ func (e *ArgusNodeEndEmitter) send(ctx context.Context, params NodeEndEmitParams
 			HasError:      params.HasError,
 			ErrorMessage:  params.ErrorMessage,
 			ContainsNodes: params.ContainsNodes,
+			ItemsIn:       params.ItemsIn,
+			ItemsOut:      params.ItemsOut,
+			ItemsFiltered: params.ItemsFiltered,
 		})
 	evt.Timestamp = endedAt
 

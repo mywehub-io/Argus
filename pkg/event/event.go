@@ -52,10 +52,10 @@ type Event struct {
 	Timestamp time.Time `json:"timestamp"` // When event occurred
 
 	// === Context (correlation & multi-tenancy) ===
-	ClientID   string `json:"client_id"`
-	WorkflowID string `json:"workflow_id,omitempty"`
-	RunID      string `json:"run_id,omitempty"`
-	NodeID     string `json:"node_id,omitempty"`
+	ClientID      string `json:"client_id"`
+	WorkflowID    string `json:"workflow_id,omitempty"`
+	RunID         string `json:"run_id,omitempty"`
+	NodeID        string `json:"node_id,omitempty"`
 	EnvironmentID string `json:"environment_id,omitempty"` // Tenant environment (empty = default)
 
 	// === Event-Specific Data ===
@@ -253,17 +253,17 @@ type WorkflowPublish struct {
 }
 
 type TriggerWorkflow struct {
-	WorkflowID   string   `json:"workflow_id"`
-	RunID        string   `json:"run_id"`
-	ClientID     string   `json:"client_id"`
+	WorkflowID    string   `json:"workflow_id"`
+	RunID         string   `json:"run_id"`
+	ClientID      string   `json:"client_id"`
 	ProjectID     string   `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
 	EnvironmentID string   `json:"environment_id,omitempty"` // Tenant environment (empty = default)
 	Type          string   `json:"type"`
-	Payload      *Payload `json:"payload"`
-	StartedAt    int64    `json:"started_at"`
-	EndedAt      int64    `json:"ended_at"`
-	HasError     bool     `json:"has_error"`
-	ErrorMessage string   `json:"error_message,omitempty"`
+	Payload       *Payload `json:"payload"`
+	StartedAt     int64    `json:"started_at"`
+	EndedAt       int64    `json:"ended_at"`
+	HasError      bool     `json:"has_error"`
+	ErrorMessage  string   `json:"error_message,omitempty"`
 }
 
 // TriggerInfo provides context about what initiated a run (e.g., http/manual) and payload details.
@@ -277,7 +277,7 @@ type TriggerInfo struct {
 // RunStartedData is the data payload for run.started events emitted when execution begins.
 // It is distinct from TriggerWorkflow (also sent with run.started) which represents trigger enqueueing.
 type RunStartedData struct {
-	TotalNodes  int          `json:"total_nodes"`
+	TotalNodes    int          `json:"total_nodes"`
 	ProjectID     string       `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
 	EnvironmentID string       `json:"environment_id,omitempty"` // Tenant environment (empty = default)
 	TriggerInfo   *TriggerInfo `json:"trigger_info,omitempty"`
@@ -285,14 +285,14 @@ type RunStartedData struct {
 
 // RunEndedData is the data payload for run.ended events.
 type RunEndedData struct {
-	Status       string `json:"status"`               // "completed" | "failed" | "partial" | ...
+	Status        string `json:"status"`                   // "completed" | "failed" | "partial" | ...
 	ProjectID     string `json:"project_id,omitempty"`     // For multi-tenant isolation
 	EnvironmentID string `json:"environment_id,omitempty"` // Tenant environment (empty = default)
 	TotalNodes    int    `json:"total_nodes"`
-	SuccessNodes int    `json:"success_nodes"`
-	FailedNodes  int    `json:"failed_nodes"`
-	SkippedNodes int    `json:"skipped_nodes"`
-	QueueLength  int    `json:"queue_length"`
+	SuccessNodes  int    `json:"success_nodes"`
+	FailedNodes   int    `json:"failed_nodes"`
+	SkippedNodes  int    `json:"skipped_nodes"`
+	QueueLength   int    `json:"queue_length"`
 
 	// CompletedNodeIDs, FailedNodeIDs, SkippedNodeIDs list execution-unit node IDs only
 	// (same notion as orchestrator state lists filtered to top-level execution units).
@@ -336,10 +336,10 @@ type TriggerNode struct {
 	WorkflowID string   `json:"workflow_id"`
 	RunID      string   `json:"run_id"`
 	ClientID   string   `json:"client_id"`
-	ProjectID     string   `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
-	NodeID        string   `json:"node_id"`
-	Label         string   `json:"label,omitempty"` // Human-readable node label from execution plan (e.g. "ESR", "Append to User.csv")
-	Type          string   `json:"type"`
+	ProjectID  string   `json:"project_id,omitempty"` // For blob path and multi-tenant isolation
+	NodeID     string   `json:"node_id"`
+	Label      string   `json:"label,omitempty"` // Human-readable node label from execution plan (e.g. "ESR", "Append to User.csv")
+	Type       string   `json:"type"`
 	Payload    *Payload `json:"payload"`
 	StartedAt  int64    `json:"started_at"`
 
@@ -365,11 +365,11 @@ type StartNode struct {
 	WorkflowID string   `json:"workflow_id"`
 	RunID      string   `json:"run_id"`
 	ClientID   string   `json:"client_id"`
-	ProjectID     string   `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
-	NodeID        string   `json:"node_id"`
-	Label         string   `json:"label,omitempty"` // Human-readable node label from execution plan
-	StartedAt     int64    `json:"started_at"`
-	Input         *Payload `json:"input"`
+	ProjectID  string   `json:"project_id,omitempty"` // For blob path and multi-tenant isolation
+	NodeID     string   `json:"node_id"`
+	Label      string   `json:"label,omitempty"` // Human-readable node label from execution plan
+	StartedAt  int64    `json:"started_at"`
+	Input      *Payload `json:"input"`
 
 	ConnectorStep
 }
@@ -386,9 +386,15 @@ type EndNode struct {
 	ErrorMessage string   `json:"error_message,omitempty"`
 
 	// Extended payload fields (optional; used by Athena payload processor)
-	ProjectID      string              `json:"project_id,omitempty"`      // For blob path and multi-tenant isolation
-	ContainsNodes  []string            `json:"contains_nodes,omitempty"`  // Node IDs whose outputs are in this unit result (parent + embedded)
-	ExecutionID    string              `json:"execution_id,omitempty"`    // Execution ID of the unit that produced this result
+	ProjectID     string   `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
+	ContainsNodes []string `json:"contains_nodes,omitempty"` // Node IDs whose outputs are in this unit result (parent + embedded)
+	ExecutionID   string   `json:"execution_id,omitempty"`   // Execution ID of the unit that produced this result
+
+	// Item counts of a loop node (a For each or a node inside one), on its one node.ended per run
+	// (segments-and-arrays contract §3.7). Zero, and left out, on every other node.
+	ItemsIn       int64 `json:"itemsIn,omitempty"`
+	ItemsOut      int64 `json:"itemsOut,omitempty"`
+	ItemsFiltered int64 `json:"itemsFiltered,omitempty"`
 
 	ConnectorStep
 }
@@ -452,6 +458,7 @@ type SettledRow struct {
 	OutputDocument string         `json:"outputDocument,omitempty"`
 	OutputArchive  string         `json:"outputArchive,omitempty"`
 	ItemLines      string         `json:"itemLines,omitempty"`
+	LoopID         string         `json:"loopId,omitempty"` // innermost For each the node runs in (contract §3.7)
 	Events         []SettledEvent `json:"events,omitempty"`
 }
 

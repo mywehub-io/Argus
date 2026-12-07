@@ -108,3 +108,33 @@ func TestScanFilesIgnoresDataThatIsNotARef(t *testing.T) {
 		t.Fatal("non-JSON has no files")
 	}
 }
+
+// A loop node's node.ended carries its item counts on the event (segments-and-arrays contract §3.7);
+// any other node's leaves them out.
+func TestNodeEndCarriesLoopItemCounts(t *testing.T) {
+	obs := &captureObserver{}
+	em := NewArgusNodeEndEmitter(obs, &fakeWriter{}, nil)
+	p := NodeEndEmitParams{ClientID: "c", WorkflowID: "w", RunID: "r", NodeID: "n", Output: map[string]interface{}{},
+		ItemsIn: 4, ItemsOut: 3, ItemsFiltered: 1}
+	if err := em.EmitNodeEnd(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	p.ItemsIn, p.ItemsOut, p.ItemsFiltered = 0, 0, 0
+	if err := em.EmitNodeEnd(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	var end event.EndNode
+	if err := json.Unmarshal(obs.events[0].Data, &end); err != nil {
+		t.Fatal(err)
+	}
+	if end.ItemsIn != 4 || end.ItemsOut != 3 || end.ItemsFiltered != 1 {
+		t.Fatalf("counts %+v", end)
+	}
+	var plain map[string]interface{}
+	if err := json.Unmarshal(obs.events[1].Data, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain["itemsIn"]; ok {
+		t.Fatalf("a node outside a loop carries counts: %v", plain)
+	}
+}
