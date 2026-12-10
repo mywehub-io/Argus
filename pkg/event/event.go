@@ -17,8 +17,7 @@ const (
 	TypeRunStarted        = "run.started"
 	TypeRunEnded          = "run.ended"
 	// TypeNodeTriggered is a Level 3 node lifecycle event emitted when an
-	// execution unit (and its embedded nodes) is dispatched by an orchestrator
-	// such as Zeus. Payload: TriggerNode.
+	// orchestrator such as Zeus dispatches a node. Payload: TriggerNode.
 	TypeNodeTriggered = "node.triggered"
 	// TypeNodeStarted is a Level 3 node lifecycle event emitted when a node
 	// begins execution on a worker. Payload: StartNode.
@@ -294,8 +293,8 @@ type RunEndedData struct {
 	SkippedNodes  int    `json:"skipped_nodes"`
 	QueueLength   int    `json:"queue_length"`
 
-	// CompletedNodeIDs, FailedNodeIDs, SkippedNodeIDs list execution-unit node IDs only
-	// (same notion as orchestrator state lists filtered to top-level execution units).
+	// CompletedNodeIDs, FailedNodeIDs, SkippedNodeIDs list segment IDs only (a segment's ID is
+	// its entry node's ID), from the orchestrator's run state.
 	// Observation consumers can reconcile materialized node rows against this manifest.
 	CompletedNodeIDs []string `json:"completed_node_ids,omitempty"`
 	FailedNodeIDs    []string `json:"failed_node_ids,omitempty"`
@@ -328,8 +327,7 @@ type EndWorkflow struct {
 }
 
 // TriggerNode is the data payload for node.triggered events.
-// It captures when an execution unit (and optionally its embedded nodes)
-// is dispatched by an orchestrator. The identifying fields
+// It captures when an orchestrator dispatches a node. The identifying fields
 // (client_id, workflow_id, run_id, node_id) are also present on the
 // Event envelope; they are duplicated here for convenience for consumers.
 type TriggerNode struct {
@@ -387,8 +385,8 @@ type EndNode struct {
 
 	// Extended payload fields (optional; used by Athena payload processor)
 	ProjectID     string   `json:"project_id,omitempty"`     // For blob path and multi-tenant isolation
-	ContainsNodes []string `json:"contains_nodes,omitempty"` // Node IDs whose outputs are in this unit result (parent + embedded)
-	ExecutionID   string   `json:"execution_id,omitempty"`   // Execution ID of the unit that produced this result
+	ContainsNodes []string `json:"contains_nodes,omitempty"` // Other node IDs whose outputs this event reports with NodeID's
+	ExecutionID   string   `json:"execution_id,omitempty"`   // Execution ID of the segment that produced this result
 
 	// Item counts of a loop node (a For each or a node inside one), on its one node.ended per run
 	// (segments-and-arrays contract §3.7). Zero, and left out, on every other node.

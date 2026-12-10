@@ -37,7 +37,7 @@ Consumers distinguish them by attempting to parse `Data` as `TriggerWorkflow` fi
 | `TypeNodeStarted` | `OBSERVE.WORKFLOW.NODE.STARTED` | `StartNode` | `client_id`, `workflow_id`, `run_id`, `node_id` |
 | `TypeNodeEnded` | `OBSERVE.WORKFLOW.NODE.ENDED` | `EndNode` | `client_id`, `workflow_id`, `run_id`, `node_id` |
 
-Nodes that never ran (e.g. downstream embedded nodes after an upstream failure) must **not**
+Nodes that never ran (e.g. later nodes of a segment after an earlier one failed) must **not**
 emit `node.ended` — omit rather than send a synthetic terminal event.
 
 A node with empty input still emits `node.started`, with an empty `input` payload and no document,
@@ -151,7 +151,7 @@ type EndNode struct {
     HasError      bool
     ErrorMessage  string
     ProjectID     string
-    ContainsNodes []string // Node IDs in this execution unit (parent + embedded)
+    ContainsNodes []string // Other node IDs whose outputs this event reports
     ExecutionID   string
 }
 ```

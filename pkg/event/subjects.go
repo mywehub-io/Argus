@@ -32,8 +32,7 @@ const (
 	SubjectRunEnded = "OBSERVE.WORKFLOW.RUN.ENDED"
 
 	// SubjectNodeTriggered is the subject for node trigger events.
-	// These are emitted when an execution unit (and its embedded nodes)
-	// is dispatched by an orchestrator.
+	// These are emitted when an orchestrator dispatches a node.
 	SubjectNodeTriggered = "OBSERVE.WORKFLOW.NODE.TRIGGERED"
 
 	// SubjectNodeStarted is the subject for node started events.

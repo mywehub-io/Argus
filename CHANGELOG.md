@@ -11,7 +11,30 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
 - `` `internal:` `` — infrastructure or implementation detail: internal telemetry,
   private refactors, dependency bumps. Omit from external release notes.
 
-## [Unreleased]
+## [0.11.0] — 2026-12-10
+
+### Breaking: the observer takes a `jetstream.JetStream`
+
+- `public:` `observer.NewObserver(js, opts, logger)` takes a `jetstream.JetStream` from
+  `github.com/nats-io/nats.go/jetstream` instead of the legacy `nats.JetStreamContext`. Build it
+  with `jetstream.New(nc)` where you called `nc.JetStream()`. Options, events, subjects, the
+  stream name and the stream's configuration are unchanged, and so are the NATS API subjects the
+  observer uses (stream info, create and update, and the publish itself), so NATS permissions need
+  no change.
+- `internal:` The publisher looks the stream up, creates or updates it and publishes through the
+  `jetstream` package. Each stream lookup, creation or update is bounded by 5 s, the legacy
+  client's default. A publish with no stream behind it fails with `jetstream.ErrNoStreamResponse`
+  (it was `nats.ErrNoStreamResponse`), and still triggers the stream's recreation as before.
+- `internal:` `tests.MockJetStream` implements `jetstream.JetStream` (only the methods the publisher
+  calls; any other panics).
+
+### Changed: event and lane docs speak of nodes and segments
+
+- `internal:` The doc comments of `TypeNodeTriggered`, `SubjectNodeTriggered`, `TriggerNode`,
+  `EndNode.ContainsNodes`, `EndNode.ExecutionID`, `RunEndedData`'s node ID lists and the document lane
+  (`Lane`, `Flush`, `WithLaneChain`, `WithLane`) no longer describe an execution unit carrying embedded
+  nodes: an orchestrator dispatches nodes, a runner runs segments, and `RunEndedData` lists segment IDs
+  (a segment's entry node ID). Types, JSON fields, subjects and behaviour are unchanged.
 
 ### Document lane: flush a run before handing over its result
 
