@@ -36,6 +36,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   nodes: an orchestrator dispatches nodes, a runner runs segments, and `RunEndedData` lists segment IDs
   (a segment's entry node ID). Types, JSON fields, subjects and behaviour are unchanged.
 
+## [0.10.0] — 2026-11-19
+
 ### Document lane: flush a run before handing over its result
 
 - `public:` `Lane.Flush(ctx, runID)` waits until every event submitted for the run before the call
@@ -49,6 +51,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   back each other's events. `Flush` takes the chain key (the run ID for submissions without one).
   Without a key the lane orders by run, as before. Lane log lines carry `chain` beside `run_id`.
 
+## [0.9.0] — 2026-11-16
+
 ### Added: verify-only observer
 
 - `public:` `observer.Options.VerifyOnly` (`WithVerifyOnly`): the observer only looks the
@@ -56,6 +60,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   when a publish finds it gone. `NewObserver` succeeds while the stream is missing; events are
   refused until the platform creates it. Off by default, so existing callers are unchanged. For
   customer runners under NATS operator mode, which have no right to create or update streams.
+
+## [0.8.1] — 2026-11-11
 
 ### Document lane: a full lane respects the caller's context
 
@@ -65,6 +71,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   monitoring, never published out of order. The run's later events still wait for the earlier
   ones. Queued submissions are unaffected (their context never ends).
 - `public:` `LaneHooks.Abandoned(err)` reports such a submission.
+
+## [0.8.0] — 2026-11-10
 
 ### Document lane: node documents written off the unit's path
 
@@ -86,9 +94,15 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   that takes a read to assemble costs the caller nothing; a document built lazily does not count
   towards `MaxQueuedBytes`.
 
-## [0.5.0] — 2026-10-09
+## [0.7.0] — 2026-10-12
 
-v0.6.0 and v0.7.0 were tagged without changelog entries.
+- `internal:` A lost OBSERVATION stream is recreated, and its replicas come from config.
+
+## [0.6.0] — 2026-10-12
+
+- `public:` Node events carry the connector scope, hidden and connector step fields.
+
+## [0.5.0] — 2026-10-09
 
 ### Breaking: payloads are references (raw payloads hard cut)
 
