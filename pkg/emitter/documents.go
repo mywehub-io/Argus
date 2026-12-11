@@ -25,7 +25,7 @@ type DocumentTarget struct {
 }
 
 // DocumentWriter writes a node's input or output document into the run's own files and returns
-// its reference (raw payloads D9). With one set, the lifecycle emitters send that reference
+// its reference. With one set, the lifecycle emitters send that reference
 // instead of a copy of the payload.
 type DocumentWriter interface {
 	WriteDocument(ctx context.Context, target DocumentTarget, data []byte) (event.FileRef, error)

@@ -109,7 +109,7 @@ func TestScanFilesIgnoresDataThatIsNotARef(t *testing.T) {
 	}
 }
 
-// A loop node's node.ended carries its item counts on the event (segments-and-arrays contract §3.7);
+// A loop node's node.ended carries its item counts on the event;
 // any other node's leaves them out.
 func TestNodeEndCarriesLoopItemCounts(t *testing.T) {
 	obs := &captureObserver{}

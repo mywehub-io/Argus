@@ -23,7 +23,7 @@ func TestSegmentSettledIsARunLevelEvent(t *testing.T) {
 	if got := SubjectForEventTypeWithEnv(TypeSegmentSettled, "env1"); got != "OBSERVE.WORKFLOW.SEGMENT.SETTLED.env1" {
 		t.Fatalf("subject with env %q", got)
 	}
-	// The row's JSON names are contract §3.3's (Icarus NodeStatusRow).
+	// The row's JSON names are those of Icarus NodeStatusRow.
 	b, _ := json.Marshal(e.Data)
 	for _, key := range []string{`"segmentId"`, `"executionId"`, `"planHash"`, `"rows"`, `"nodeId"`, `"status"`,
 		`"attempt"`, `"errorCode"`, `"events"`, `"port"`, `"fired"`} {

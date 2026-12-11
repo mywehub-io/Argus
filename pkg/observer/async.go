@@ -19,7 +19,7 @@ type queued struct {
 }
 
 // asyncQueue publishes events on background workers so Emit never waits for the broker. A full
-// queue drops the event: monitoring must never slow a workflow (raw payloads phase 15).
+// queue drops the event: monitoring must never slow a workflow.
 type asyncQueue struct {
 	o       *observer
 	ch      chan queued

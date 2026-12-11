@@ -27,7 +27,7 @@ const (
 	TypeNodeEnded = "node.ended"
 	// TypeSegmentSettled is a Level 2 event Zeus emits once it accepts a plan v3 segment's result,
 	// or gives the segment up: one status row per node of the segment, from which Athena settles
-	// node status (workplans/segments-and-arrays contract §3.6). Payload: SegmentSettled.
+	// node status (Olympus/docs/architecture/shared-contracts.md "SegmentSettled"). Payload: SegmentSettled.
 	TypeSegmentSettled = "segment.settled"
 )
 
@@ -342,15 +342,15 @@ type TriggerNode struct {
 	StartedAt  int64    `json:"started_at"`
 
 	// ScopeNodeID is the connector step this node runs inside, when it is a node of a connector
-	// action spliced into the run (Olympus workplans/connector D6). Empty otherwise.
+	// action spliced into the run. Empty otherwise.
 	ScopeNodeID string `json:"scope_node_id,omitempty"`
 	// Hidden nodes are stored and never shown to the run's tenant: the inside of a connector action
-	// (D16). Monitoring reads them only through a support path.
+	// is hidden. Monitoring reads them only through a support path.
 	Hidden bool `json:"hidden,omitempty"`
 }
 
 // ConnectorStep names the version a connector step ran, on the step's own node.started and
-// node.ended (Olympus workplans/connector E7-S01). Every field is empty for any other node.
+// node.ended. Every field is empty for any other node.
 type ConnectorStep struct {
 	ConnectorProjectID string `json:"connector_project_id,omitempty"`
 	ActionKey          string `json:"action_key,omitempty"`
@@ -389,7 +389,7 @@ type EndNode struct {
 	ExecutionID   string   `json:"execution_id,omitempty"`   // Execution ID of the segment that produced this result
 
 	// Item counts of a loop node (a For each or a node inside one), on its one node.ended per run
-	// (segments-and-arrays contract §3.7). Zero, and left out, on every other node.
+	// only. Zero, and left out, on every other node.
 	ItemsIn       int64 `json:"itemsIn,omitempty"`
 	ItemsOut      int64 `json:"itemsOut,omitempty"`
 	ItemsFiltered int64 `json:"itemsFiltered,omitempty"`
@@ -400,7 +400,7 @@ type EndNode struct {
 type Payload struct {
 	// Document is the node's input or output document in the run's files
 	// (results/{wf}/{run}/{nodeId}.input.json or .output.json), written once by the producer; monitoring reads it there
-	// (raw payloads D9). Empty when the document could not be written.
+	// (Olympus/docs/architecture/shared-contracts.md "FileRef and TriggerFileRef"). Empty when the document could not be written.
 	Document *FileRef `json:"document,omitempty"`
 	// Files lists every file reference inside the document, with its port key and direction.
 	Files []PortFile `json:"files,omitempty"`
@@ -425,7 +425,7 @@ type PortFile struct {
 	File      FileRef `json:"file"`
 }
 
-// SegmentSettled is the data payload of segment.settled (contract §3.6): the segment's status rows,
+// SegmentSettled is the data payload of segment.settled: the segment's status rows,
 // one per node of the segment. A row holds references only, never a payload.
 type SegmentSettled struct {
 	SegmentID   string       `json:"segmentId"`
@@ -436,7 +436,7 @@ type SegmentSettled struct {
 }
 
 // SettledRow is one node's status row. Its JSON is Icarus's execspec/segment NodeStatusRow
-// (contract §3.3), so a producer can marshal either; Argus keeps its own copy so it takes no
+// (the node status row), so a producer can marshal either; Argus keeps its own copy so it takes no
 // dependency on Icarus.
 type SettledRow struct {
 	NodeID         string         `json:"nodeId"`
@@ -456,11 +456,11 @@ type SettledRow struct {
 	OutputDocument string         `json:"outputDocument,omitempty"`
 	OutputArchive  string         `json:"outputArchive,omitempty"`
 	ItemLines      string         `json:"itemLines,omitempty"`
-	LoopID         string         `json:"loopId,omitempty"` // innermost For each the node runs in (contract §3.7)
+	LoopID         string         `json:"loopId,omitempty"` // innermost For each the node runs in
 	Events         []SettledEvent `json:"events,omitempty"`
 }
 
-// SettledEvent is one typed event output of a row (contract §3.4).
+// SettledEvent is one typed event output of a row.
 type SettledEvent struct {
 	Port  string `json:"port"`
 	Fired bool   `json:"fired"`

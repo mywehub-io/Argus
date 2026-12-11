@@ -28,7 +28,7 @@ type NodeEndEmitParams struct {
 	HasError      bool
 	ErrorMessage  string
 	ContainsNodes []string
-	// ItemsIn, ItemsOut and ItemsFiltered are a loop node's item counts (contract §3.7).
+	// ItemsIn, ItemsOut and ItemsFiltered are a loop node's item counts.
 	ItemsIn, ItemsOut, ItemsFiltered int64
 }
 
@@ -40,7 +40,7 @@ type ArgusNodeEndEmitter struct {
 }
 
 // NewArgusNodeEndEmitter creates an emitter that writes each output as the node's output document
-// in the run's files and sends its reference (raw payloads D9). observer or documents may be nil;
+// in the run's files and sends its reference. observer or documents may be nil;
 // emission then no-ops.
 func NewArgusNodeEndEmitter(
 	obs observer.Observer,
@@ -164,7 +164,7 @@ type ArgusNodeStartEmitter struct {
 }
 
 // NewArgusNodeStartEmitter creates an emitter that writes each input as the node's input document
-// in the run's files and sends its reference (raw payloads D9). observer or documents may be nil;
+// in the run's files and sends its reference. observer or documents may be nil;
 // emission then no-ops.
 func NewArgusNodeStartEmitter(
 	obs observer.Observer,
@@ -202,7 +202,7 @@ func (e *ArgusNodeStartEmitter) EmitNodeStart(ctx context.Context, params NodeSt
 		return e.send(ctx, params, startedAt, payload)
 	}
 	// A node with empty input still started: its node.started goes without an input document, so
-	// Athena has its start time (workplans/segments-and-arrays phase 7 step 9). On a lane it keeps
+	// Athena has its start time. On a lane it keeps
 	// its place in the chain; nothing is written.
 	if len(params.Input) == 0 {
 		if lane := LaneFrom(ctx); lane != nil {

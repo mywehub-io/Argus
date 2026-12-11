@@ -9,7 +9,7 @@ import (
 )
 
 // A node with empty input still sends node.started, with an empty payload and no document written,
-// so Athena records its start time (workplans/segments-and-arrays phase 7 step 9).
+// so Athena records its start time.
 func TestNodeStartWithEmptyInputIsSent(t *testing.T) {
 	for _, withLane := range []bool{false, true} {
 		obs := &captureObserver{}
