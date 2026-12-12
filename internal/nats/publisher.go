@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/wehubfusion/Argus/pkg/event"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -37,10 +38,21 @@ type PublisherConfig struct {
 // verify-only, so it may not create it.
 var ErrStreamMissingVerifyOnly = errors.New("observation stream does not exist and this publisher may not create it (verify-only)")
 
+// JetStream is the part of jetstream.JetStream the publisher uses. A jetstream.JetStream
+// satisfies it; tests pass a smaller fake.
+type JetStream interface {
+	Stream(ctx context.Context, stream string) (jetstream.Stream, error)
+	CreateStream(ctx context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error)
+	UpdateStream(ctx context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error)
+	PublishMsg(ctx context.Context, msg *nats.Msg, opts ...jetstream.PublishOpt) (*jetstream.PubAck, error)
+}
+
+var _ JetStream = jetstream.JetStream(nil)
+
 // Publisher handles publishing messages to NATS JetStream.
 // All methods are safe for concurrent use.
 type Publisher struct {
-	js     nats.JetStreamContext
+	js     JetStream
 	config PublisherConfig
 	logger *zap.Logger
 
@@ -65,9 +77,9 @@ func streamReplicas() int {
 }
 
 // NewPublisher creates a new Publisher and ensures the target stream exists.
-func NewPublisher(js nats.JetStreamContext, config PublisherConfig, logger *zap.Logger) (*Publisher, error) {
+func NewPublisher(js JetStream, config PublisherConfig, logger *zap.Logger) (*Publisher, error) {
 	if js == nil {
-		return nil, fmt.Errorf("jetstream context cannot be nil")
+		return nil, fmt.Errorf("jetstream cannot be nil")
 	}
 	if logger == nil {
 		logger, _ = zap.NewProduction()
@@ -85,11 +97,26 @@ func NewPublisher(js nats.JetStreamContext, config PublisherConfig, logger *zap.
 	return p, nil
 }
 
+// streamAPITimeout bounds each stream lookup, creation or update (the client's own default for a
+// context without a deadline).
+const streamAPITimeout = 5 * time.Second
+
+// streamAPIContext is the context for one stream lookup, creation or update.
+func streamAPIContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), streamAPITimeout)
+}
+
 // ensureStream creates the observation stream if it does not already exist, and brings an
 // existing one to the configured size cap (it used to be left as created, with no cap at all).
 func (p *Publisher) ensureStream() error {
-	streamInfo, err := p.js.StreamInfo(p.config.StreamName)
-	if err != nil && err != nats.ErrStreamNotFound {
+	lookupCtx, cancelLookup := streamAPIContext()
+	var streamInfo *jetstream.StreamInfo
+	stream, err := p.js.Stream(lookupCtx, p.config.StreamName)
+	cancelLookup()
+	switch {
+	case err == nil:
+		streamInfo = stream.CachedInfo()
+	case !errors.Is(err, jetstream.ErrStreamNotFound):
 		return fmt.Errorf("failed to check stream info: %w", err)
 	}
 
@@ -106,19 +133,21 @@ func (p *Publisher) ensureStream() error {
 		return fmt.Errorf("stream %q: %w", p.config.StreamName, ErrStreamMissingVerifyOnly)
 	}
 
-	streamConfig := &nats.StreamConfig{
+	streamConfig := jetstream.StreamConfig{
 		Name:     p.config.StreamName,
 		Subjects: []string{event.SubjectPatternAll},
-		Storage:  nats.FileStorage,
+		Storage:  jetstream.FileStorage,
 		MaxAge:   p.config.StreamMaxAge,
 		MaxMsgs:  p.config.StreamMaxMsgs,
 		MaxBytes: p.config.StreamMaxBytes,
 		// Above a limit the oldest events go: events are kept by limits, not removed on ack, so
 		// refusing new ones would stop monitoring once the stream filled.
-		Discard:  nats.DiscardOld,
+		Discard:  jetstream.DiscardOld,
 		Replicas: streamReplicas(),
 	}
-	if _, err := p.js.AddStream(streamConfig); err != nil {
+	createCtx, cancelCreate := streamAPIContext()
+	defer cancelCreate()
+	if _, err := p.js.CreateStream(createCtx, streamConfig); err != nil {
 		return fmt.Errorf("failed to create observation stream: %w", err)
 	}
 
@@ -133,14 +162,16 @@ func (p *Publisher) ensureStream() error {
 
 // ensureSizeCap updates an existing stream whose size cap differs from the configured one. Only
 // MaxBytes and Discard change. Lowering the cap below the stream's size drops its oldest events.
-func (p *Publisher) ensureSizeCap(cfg nats.StreamConfig) error {
-	if p.config.StreamMaxBytes <= 0 || (cfg.MaxBytes == p.config.StreamMaxBytes && cfg.Discard == nats.DiscardOld) {
+func (p *Publisher) ensureSizeCap(cfg jetstream.StreamConfig) error {
+	if p.config.StreamMaxBytes <= 0 || (cfg.MaxBytes == p.config.StreamMaxBytes && cfg.Discard == jetstream.DiscardOld) {
 		return nil
 	}
 	previous := cfg.MaxBytes
 	cfg.MaxBytes = p.config.StreamMaxBytes
-	cfg.Discard = nats.DiscardOld
-	if _, err := p.js.UpdateStream(&cfg); err != nil {
+	cfg.Discard = jetstream.DiscardOld
+	ctx, cancel := streamAPIContext()
+	defer cancel()
+	if _, err := p.js.UpdateStream(ctx, cfg); err != nil {
 		return fmt.Errorf("failed to set the observation stream's size cap: %w", err)
 	}
 	p.logger.Info("Updated the observation stream's size cap",
@@ -156,9 +187,9 @@ func (p *Publisher) ensureSizeCap(cfg nats.StreamConfig) error {
 // or PublishTimeout elapses — whichever comes first. No goroutines are spawned;
 // backpressure is applied directly to the caller.
 //
-// nats.Context(publishCtx) passes the context into the JetStream ack-wait select
-// loop (RequestMsgWithContext), so cancellation is handled natively by the NATS
-// client rather than via a wrapper goroutine.
+// The publish waits for its ack under publishCtx (RequestMsgWithContext inside the
+// client), so cancellation is handled natively by the NATS client rather than via a
+// wrapper goroutine.
 //
 // The caller's span (if any) is injected as a W3C traceparent into the message header, and the
 // publish itself is wrapped in its own SpanKindProducer span — so a consumer that extracts the
@@ -192,24 +223,16 @@ func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []b
 	}
 
 	// Apply per-publish timeout as a tighter bound on the caller's context.
-	// nats.Context(publishCtx) is mutually exclusive with nats.AckWait, so
-	// we do NOT also pass an AckWait option.
 	publishCtx, cancel := context.WithTimeout(ctx, p.config.PublishTimeout)
 	defer cancel()
 
 	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(http.Header(msg.Header)))
 
-	ack, err := p.js.PublishMsg(msg,
-		nats.MsgId(msgID),
-		nats.Context(publishCtx),
-	)
+	ack, err := p.js.PublishMsg(publishCtx, msg, jetstream.WithMsgID(msgID))
 	if streamGone(err) && p.recreateStream() {
 		// The same message ID, so a first attempt that did land is deduplicated.
-		ack, err = p.js.PublishMsg(msg,
-			nats.MsgId(msgID),
-			nats.Context(publishCtx),
-		)
+		ack, err = p.js.PublishMsg(publishCtx, msg, jetstream.WithMsgID(msgID))
 	}
 	if err != nil {
 		return fmt.Errorf("publisher: publish failed: %w", err)
@@ -228,9 +251,9 @@ func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []b
 // was deleted, or the server lost its store. Nothing else recreates the stream (NewPublisher
 // ensures it once, at start), so until the service restarted every event was refused.
 func streamGone(err error) bool {
-	return errors.Is(err, nats.ErrNoStreamResponse) ||
+	return errors.Is(err, jetstream.ErrNoStreamResponse) ||
 		errors.Is(err, nats.ErrNoResponders) ||
-		errors.Is(err, nats.ErrStreamNotFound)
+		errors.Is(err, jetstream.ErrStreamNotFound)
 }
 
 // recreateStream ensures the stream again, at most once per recreateInterval, and reports

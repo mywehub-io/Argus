@@ -641,8 +641,8 @@ func TestDataSchema_RoundTripSerialization(t *testing.T) {
 }
 
 // A connector step's identifiers sit flat on node.started and node.ended, and the inside of an
-// action carries its scope and hidden flag on node.triggered (Olympus workplans/connector D16,
-// E7-S01). Every one is omitted for an ordinary node, so existing events are byte-identical.
+// action carries its scope and hidden flag on node.triggered (Olympus/docs/services/apollo/
+// connectors.md). Every one is omitted for an ordinary node, so existing events are byte-identical.
 func TestConnectorFieldsOnNodeEvents(t *testing.T) {
 	end := event.EndNode{NodeID: "s", ConnectorStep: event.ConnectorStep{ConnectorProjectID: "p", ActionKey: "lookup",
 		VersionID: "v", Tag: "1.0.0", Mode: "sync"}}
