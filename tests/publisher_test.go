@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	natsclient "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/wehubfusion/Argus/internal/nats"
 	"go.uber.org/zap"
 )
@@ -61,10 +61,10 @@ func TestNewPublisher_StreamAlreadyExists(t *testing.T) {
 	logger := zap.NewNop()
 
 	// Create stream first
-	streamConfig := &natsclient.StreamConfig{
+	streamConfig := jetstream.StreamConfig{
 		Name:     "EXISTING_STREAM",
 		Subjects: []string{"OBSERVE.>"},
-		Storage:  natsclient.FileStorage,
+		Storage:  jetstream.FileStorage,
 		MaxAge:   24 * time.Hour,
 		MaxMsgs:  1000,
 		Replicas: 1,
@@ -300,10 +300,10 @@ func TestPublisher_EnsureStream_UsesExistingStream(t *testing.T) {
 	logger := zap.NewNop()
 
 	// Create stream first
-	streamConfig := &natsclient.StreamConfig{
+	streamConfig := jetstream.StreamConfig{
 		Name:     "EXISTING_STREAM",
 		Subjects: []string{"OBSERVE.>"},
-		Storage:  natsclient.FileStorage,
+		Storage:  jetstream.FileStorage,
 		MaxAge:   24 * time.Hour,
 		MaxMsgs:  1000,
 		Replicas: 1,
@@ -347,19 +347,19 @@ func TestPublisherCapsTheStreamSize(t *testing.T) {
 	if _, err := nats.NewPublisher(fresh, config, logger); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := fresh.GetStreams()["OBS"].Config; cfg.MaxBytes != 4<<30 || cfg.Discard != natsclient.DiscardOld {
+	if cfg := fresh.GetStreams()["OBS"].Config; cfg.MaxBytes != 4<<30 || cfg.Discard != jetstream.DiscardOld {
 		t.Fatalf("new stream: max_bytes %d discard %v", cfg.MaxBytes, cfg.Discard)
 	}
 
 	old := NewMockJetStream()
-	if _, err := old.AddStream(&natsclient.StreamConfig{Name: "OBS", Subjects: []string{"OBSERVE.>"}, MaxAge: 30 * 24 * time.Hour}); err != nil {
+	if _, err := old.AddStream(jetstream.StreamConfig{Name: "OBS", Subjects: []string{"OBSERVE.>"}, MaxAge: 30 * 24 * time.Hour}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nats.NewPublisher(old, config, logger); err != nil {
 		t.Fatal(err)
 	}
 	cfg := old.GetStreams()["OBS"].Config
-	if old.Updates() != 1 || cfg.MaxBytes != 4<<30 || cfg.Discard != natsclient.DiscardOld || cfg.MaxAge != 30*24*time.Hour {
+	if old.Updates() != 1 || cfg.MaxBytes != 4<<30 || cfg.Discard != jetstream.DiscardOld || cfg.MaxAge != 30*24*time.Hour {
 		t.Fatalf("existing stream: updates %d, max_bytes %d, discard %v, max_age %v (other settings must stay)", old.Updates(), cfg.MaxBytes, cfg.Discard, cfg.MaxAge)
 	}
 	if _, err := nats.NewPublisher(old, config, logger); err != nil {
@@ -381,7 +381,7 @@ func TestPublisherRecreatesALostStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPublisher: %v", err)
 	}
-	if err := mockJS.DeleteStream("TEST_STREAM"); err != nil {
+	if err := mockJS.DeleteStream(context.Background(), "TEST_STREAM"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -405,10 +405,10 @@ func TestPublisherReportsAStreamItCannotRecreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPublisher: %v", err)
 	}
-	mockJS.SetPublishError(natsclient.ErrNoStreamResponse)
+	mockJS.SetPublishError(jetstream.ErrNoStreamResponse)
 
 	err = pub.Publish(context.Background(), "test.subject", "id-1", []byte("x"))
-	if !errors.Is(err, natsclient.ErrNoStreamResponse) {
+	if !errors.Is(err, jetstream.ErrNoStreamResponse) {
 		t.Fatalf("got %v, want ErrNoStreamResponse", err)
 	}
 }

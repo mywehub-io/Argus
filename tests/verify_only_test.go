@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	natsclient "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/wehubfusion/Argus/internal/nats"
 	"github.com/wehubfusion/Argus/pkg/observer"
 	"go.uber.org/zap"
@@ -45,7 +45,7 @@ func TestVerifyOnly_MissingStreamWaitsForPlatform(t *testing.T) {
 	}
 
 	// The platform creates the stream.
-	if _, err := js.AddStream(&natsclient.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
+	if _, err := js.AddStream(jetstream.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := pub.Publish(ctx, "OBSERVE.WORKFLOW.NODE.ENDED.r1", "m2", []byte("{}")); err != nil {
@@ -56,7 +56,7 @@ func TestVerifyOnly_MissingStreamWaitsForPlatform(t *testing.T) {
 // A verify-only publisher leaves an existing stream's size cap as it is.
 func TestVerifyOnly_ExistingStreamIsNotUpdated(t *testing.T) {
 	js := NewMockJetStream()
-	if _, err := js.AddStream(&natsclient.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
+	if _, err := js.AddStream(jetstream.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nats.NewPublisher(js, verifyOnlyConfig(), zap.NewNop()); err != nil {
@@ -80,7 +80,7 @@ func TestVerifyOnly_OffStillCreatesAndCaps(t *testing.T) {
 	}
 
 	capped := NewMockJetStream()
-	if _, err := capped.AddStream(&natsclient.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
+	if _, err := capped.AddStream(jetstream.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := nats.NewPublisher(capped, cfg, zap.NewNop()); err != nil {

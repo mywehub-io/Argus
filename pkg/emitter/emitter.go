@@ -28,6 +28,8 @@ type NodeEndEmitParams struct {
 	HasError      bool
 	ErrorMessage  string
 	ContainsNodes []string
+	// ItemsIn, ItemsOut and ItemsFiltered are a loop node's item counts.
+	ItemsIn, ItemsOut, ItemsFiltered int64
 }
 
 // ArgusNodeEndEmitter implements NodeEndEmitter using Argus observer.
@@ -38,7 +40,7 @@ type ArgusNodeEndEmitter struct {
 }
 
 // NewArgusNodeEndEmitter creates an emitter that writes each output as the node's output document
-// in the run's files and sends its reference (raw payloads D9). observer or documents may be nil;
+// in the run's files and sends its reference. observer or documents may be nil;
 // emission then no-ops.
 func NewArgusNodeEndEmitter(
 	obs observer.Observer,
@@ -118,6 +120,9 @@ func (e *ArgusNodeEndEmitter) send(ctx context.Context, params NodeEndEmitParams
 			HasError:      params.HasError,
 			ErrorMessage:  params.ErrorMessage,
 			ContainsNodes: params.ContainsNodes,
+			ItemsIn:       params.ItemsIn,
+			ItemsOut:      params.ItemsOut,
+			ItemsFiltered: params.ItemsFiltered,
 		})
 	evt.Timestamp = endedAt
 
@@ -159,7 +164,7 @@ type ArgusNodeStartEmitter struct {
 }
 
 // NewArgusNodeStartEmitter creates an emitter that writes each input as the node's input document
-// in the run's files and sends its reference (raw payloads D9). observer or documents may be nil;
+// in the run's files and sends its reference. observer or documents may be nil;
 // emission then no-ops.
 func NewArgusNodeStartEmitter(
 	obs observer.Observer,
@@ -191,14 +196,20 @@ func (e *ArgusNodeStartEmitter) EmitNodeStart(ctx context.Context, params NodeSt
 		)
 		return nil
 	}
-	if len(params.Input) == 0 {
-		return nil
-	}
-
 	target := DocumentTarget{WorkflowID: params.WorkflowID, RunID: params.RunID, NodeID: params.NodeID, Direction: DirectionInput}
 	startedAt := time.Now()
 	send := func(ctx context.Context, payload *event.Payload) error {
 		return e.send(ctx, params, startedAt, payload)
+	}
+	// A node with empty input still started: its node.started goes without an input document, so
+	// Athena has its start time. On a lane it keeps
+	// its place in the chain; nothing is written.
+	if len(params.Input) == 0 {
+		if lane := LaneFrom(ctx); lane != nil {
+			return lane.submit(ctx, laneJob{writer: e.documents, target: target, submitted: startedAt, send: send,
+				build: func(context.Context) ([]byte, error) { return nil, nil }})
+		}
+		return send(ctx, &event.Payload{})
 	}
 	if lane := LaneFrom(ctx); lane != nil {
 		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: params.Input, submitted: startedAt, send: send})

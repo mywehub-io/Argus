@@ -11,7 +11,32 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
 - `` `internal:` `` — infrastructure or implementation detail: internal telemetry,
   private refactors, dependency bumps. Omit from external release notes.
 
-## [Unreleased]
+## [0.11.0] — 2026-12-10
+
+### Breaking: the observer takes a `jetstream.JetStream`
+
+- `public:` `observer.NewObserver(js, opts, logger)` takes a `jetstream.JetStream` from
+  `github.com/nats-io/nats.go/jetstream` instead of the legacy `nats.JetStreamContext`. Build it
+  with `jetstream.New(nc)` where you called `nc.JetStream()`. Options, events, subjects, the
+  stream name and the stream's configuration are unchanged, and so are the NATS API subjects the
+  observer uses (stream info, create and update, and the publish itself), so NATS permissions need
+  no change.
+- `internal:` The publisher looks the stream up, creates or updates it and publishes through the
+  `jetstream` package. Each stream lookup, creation or update is bounded by 5 s, the legacy
+  client's default. A publish with no stream behind it fails with `jetstream.ErrNoStreamResponse`
+  (it was `nats.ErrNoStreamResponse`), and still triggers the stream's recreation as before.
+- `internal:` `tests.MockJetStream` implements `jetstream.JetStream` (only the methods the publisher
+  calls; any other panics).
+
+### Changed: event and lane docs speak of nodes and segments
+
+- `internal:` The doc comments of `TypeNodeTriggered`, `SubjectNodeTriggered`, `TriggerNode`,
+  `EndNode.ContainsNodes`, `EndNode.ExecutionID`, `RunEndedData`'s node ID lists and the document lane
+  (`Lane`, `Flush`, `WithLaneChain`, `WithLane`) no longer describe an execution unit carrying embedded
+  nodes: an orchestrator dispatches nodes, a runner runs segments, and `RunEndedData` lists segment IDs
+  (a segment's entry node ID). Types, JSON fields, subjects and behaviour are unchanged.
+
+## [0.10.0] — 2026-11-19
 
 ### Document lane: flush a run before handing over its result
 
@@ -26,6 +51,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   back each other's events. `Flush` takes the chain key (the run ID for submissions without one).
   Without a key the lane orders by run, as before. Lane log lines carry `chain` beside `run_id`.
 
+## [0.9.0] — 2026-11-16
+
 ### Added: verify-only observer
 
 - `public:` `observer.Options.VerifyOnly` (`WithVerifyOnly`): the observer only looks the
@@ -33,6 +60,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   when a publish finds it gone. `NewObserver` succeeds while the stream is missing; events are
   refused until the platform creates it. Off by default, so existing callers are unchanged. For
   customer runners under NATS operator mode, which have no right to create or update streams.
+
+## [0.8.1] — 2026-11-11
 
 ### Document lane: a full lane respects the caller's context
 
@@ -42,6 +71,8 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   monitoring, never published out of order. The run's later events still wait for the earlier
   ones. Queued submissions are unaffected (their context never ends).
 - `public:` `LaneHooks.Abandoned(err)` reports such a submission.
+
+## [0.8.0] — 2026-11-10
 
 ### Document lane: node documents written off the unit's path
 
@@ -63,9 +94,15 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
   that takes a read to assemble costs the caller nothing; a document built lazily does not count
   towards `MaxQueuedBytes`.
 
-## [0.5.0] — 2026-10-09
+## [0.7.0] — 2026-10-12
 
-v0.6.0 and v0.7.0 were tagged without changelog entries.
+- `internal:` A lost OBSERVATION stream is recreated, and its replicas come from config.
+
+## [0.6.0] — 2026-10-12
+
+- `public:` Node events carry the connector scope, hidden and connector step fields.
+
+## [0.5.0] — 2026-10-09
 
 ### Breaking: payloads are references (raw payloads hard cut)
 

@@ -56,6 +56,7 @@ import (
     "log"
 
     "github.com/nats-io/nats.go"
+    "github.com/nats-io/nats.go/jetstream"
     "github.com/wehubfusion/Argus/pkg/event"
     "github.com/wehubfusion/Argus/pkg/observer"
     "go.uber.org/zap"
@@ -69,8 +70,8 @@ func main() {
     }
     defer nc.Close()
 
-    // 2. Get JetStream context
-    js, err := nc.JetStream()
+    // 2. Get a JetStream handle (the jetstream package, not the legacy nc.JetStream())
+    js, err := jetstream.New(nc)
     if err != nil {
         log.Fatal(err)
     }
@@ -129,9 +130,9 @@ Argus emits structured observation events organized by hierarchy:
 Downstream consumers can distinguish these by attempting to parse `Data` as `TriggerWorkflow` first (it contains `workflow_id`, `run_id`, `client_id`, `type`, `payload`, timestamps), and falling back to `RunStartedData`.
 
 **Level 3 - Plugin/Node Lifecycle:**
-* `node.triggered` - Node (execution unit) dispatched by an orchestrator (e.g. Zeus). Payload: `TriggerNode`.
-* `node.started` - Node execution started on a worker. Payload: `StartNode` (includes optional node label and input payload metadata for the node or execution unit).
-* `node.ended`  - Node execution completed on a worker/orchestrator. Payload: `EndNode` (timestamps, label, output, `has_error` / `error_message`). Nodes that never ran (e.g. downstream embedded nodes after an upstream failure) are **not** observed—emitters should omit `node.ended` for them rather than sending a synthetic terminal event.
+* `node.triggered` - Node dispatched by an orchestrator (e.g. Zeus). Payload: `TriggerNode`.
+* `node.started` - Node execution started on a worker. Payload: `StartNode` (includes optional node label and input payload metadata for the node).
+* `node.ended`  - Node execution completed on a worker/orchestrator. Payload: `EndNode` (timestamps, label, output, `has_error` / `error_message`). Nodes that never ran (e.g. later nodes of a segment after an earlier one failed) are **not** observed—emitters should omit `node.ended` for them rather than sending a synthetic terminal event.
 
 ### Event Structure
 
@@ -164,6 +165,9 @@ type Event struct {
 ## Usage
 
 ### Creating an Observer
+
+`NewObserver` takes a `jetstream.JetStream` from `github.com/nats-io/nats.go/jetstream`
+(`jetstream.New(nc)`). The legacy `nats.JetStreamContext` is not accepted.
 
 ```go
 // With default options

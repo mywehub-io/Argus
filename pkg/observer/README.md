@@ -4,7 +4,7 @@ Synchronous, thread-safe wrapper over NATS JetStream for emitting Argus observat
 
 ## Purpose
 
-`observer` turns a raw NATS JetStream context into a safe, reusable interface for emitting
+`observer` turns a NATS JetStream handle into a safe, reusable interface for emitting
 [Argus events](../event/README.md). By default every `Emit` call publishes synchronously and
 returns the actual delivery result, so callers know immediately whether the event reached the
 broker. In async mode (`WithAsync`) `Emit` queues the event and returns at once, so a slow
@@ -16,12 +16,13 @@ OBSERVATION stream never slows the caller.
 import (
     "context"
     "github.com/nats-io/nats.go"
+    "github.com/nats-io/nats.go/jetstream"
     "github.com/wehubfusion/Argus/pkg/observer"
     "go.uber.org/zap"
 )
 
 nc, _ := nats.Connect("nats://localhost:4222")
-js, _ := nc.JetStream()
+js, _ := jetstream.New(nc)
 logger, _ := zap.NewProduction()
 
 obs, err := observer.NewObserver(js, observer.DefaultOptions(), logger)
@@ -76,11 +77,12 @@ times — idempotent via `sync.Once`.
 ## `NewObserver`
 
 ```go
-func NewObserver(js natsclient.JetStreamContext, opts Options, logger *zap.Logger) (Observer, error)
+func NewObserver(js jetstream.JetStream, opts Options, logger *zap.Logger) (Observer, error)
 ```
 
 Creates the observer and the underlying NATS stream (create-or-update semantics). Fails if
-`js` is nil. Uses `zap.NewProduction()` if `logger` is nil.
+`js` is nil. `js` comes from the `github.com/nats-io/nats.go/jetstream` package
+(`jetstream.New(nc)`); the legacy `nats.JetStreamContext` is not accepted. Uses `zap.NewProduction()` if `logger` is nil.
 
 **Nil-safe pattern:** when observation is disabled, pass `nil` for the observer and guard
 every call site:

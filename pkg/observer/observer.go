@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	natsclient "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/wehubfusion/Argus/internal/nats"
 	"github.com/wehubfusion/Argus/pkg/event"
 	"go.uber.org/zap"
@@ -60,10 +60,11 @@ type publisher interface {
 	Publish(ctx context.Context, subject, msgID string, data []byte) error
 }
 
-// NewObserver creates a new Observer instance.
-func NewObserver(js natsclient.JetStreamContext, opts Options, logger *zap.Logger) (Observer, error) {
+// NewObserver creates a new Observer instance that publishes through js, a JetStream handle
+// from the jetstream package (jetstream.New(nc)).
+func NewObserver(js jetstream.JetStream, opts Options, logger *zap.Logger) (Observer, error) {
 	if js == nil {
-		return nil, fmt.Errorf("jetstream context cannot be nil")
+		return nil, fmt.Errorf("jetstream cannot be nil")
 	}
 	if logger == nil {
 		logger, _ = zap.NewProduction()

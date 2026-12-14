@@ -52,14 +52,14 @@ type LaneHooks struct {
 	Abandoned func(err error)
 }
 
-// Lane writes node documents and publishes their events off the unit's critical path.
+// Lane writes node documents and publishes their events off the segment's critical path.
 //
 // Without a lane, EmitNodeStart and EmitNodeEnd write the node's document to storage and only
-// then return, so a unit waits for every one of its documents in turn. With a lane on the context
+// then return, so a segment waits for every one of its documents in turn. With a lane on the context
 // (WithLane), they hand the document to the lane and return at once. The lane writes documents
 // concurrently, up to Concurrency at a time, and publishes each event only once its document is
 // written and every earlier event of its chain has been published. A chain is the run, unless the
-// context names a narrower one (WithLaneChain), such as one unit of the run. Monitoring therefore
+// context names a narrower one (WithLaneChain), such as one segment of the run. Monitoring therefore
 // never receives a reference to a document that does not exist yet, and a chain's events keep the
 // order they were submitted in. Chains do not wait for each other.
 //
@@ -129,7 +129,7 @@ func (l *Lane) QueuedJobs() int {
 // events submitted without one. Events submitted after the call are not waited for, and a chain
 // with nothing pending returns at once.
 //
-// A unit calls it before handing over its result: the result is what ends the run, so without it
+// A runner calls it before handing over a segment's result: the result is what ends the run, so without it
 // a run can end, and be read, before its node events reach monitoring. Flush only holds the
 // caller; the events are published whether or not anyone waits for them.
 func (l *Lane) Flush(ctx context.Context, chain string) error {
@@ -365,9 +365,9 @@ type laneChainKey struct{}
 
 // WithLaneChain returns ctx whose lane submissions form their own chain, key, instead of joining
 // every event of their run. Events of one chain publish in the order they were submitted; chains
-// never wait for each other. A runner gives each unit its own chain, so parallel units of a run do
-// not hold back each other's events; it then flushes the unit's chain (Flush) before handing over
-// the unit's result, which keeps a run's sequential units in order. An empty key leaves ctx as is.
+// never wait for each other. A runner gives each segment its own chain, so parallel segments of a run
+// do not hold back each other's events; it then flushes the segment's chain (Flush) before handing
+// over the segment's result, which keeps a run's sequential segments in order. An empty key leaves ctx as is.
 func WithLaneChain(ctx context.Context, key string) context.Context {
 	if key == "" {
 		return ctx
@@ -386,8 +386,8 @@ func chainFrom(ctx context.Context, runID string) string {
 }
 
 // WithLane returns ctx carrying lane. The node emitters use it when they find it, so code that
-// runs below an API it cannot change (an embedded runtime given the unit's context) uses the
-// lane without being told.
+// runs below an API it cannot change (a node given the segment's context) uses the lane without
+// being told.
 func WithLane(ctx context.Context, lane *Lane) context.Context {
 	if lane == nil {
 		return ctx

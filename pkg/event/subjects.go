@@ -32,8 +32,7 @@ const (
 	SubjectRunEnded = "OBSERVE.WORKFLOW.RUN.ENDED"
 
 	// SubjectNodeTriggered is the subject for node trigger events.
-	// These are emitted when an execution unit (and its embedded nodes)
-	// is dispatched by an orchestrator.
+	// These are emitted when an orchestrator dispatches a node.
 	SubjectNodeTriggered = "OBSERVE.WORKFLOW.NODE.TRIGGERED"
 
 	// SubjectNodeStarted is the subject for node started events.
@@ -44,6 +43,9 @@ const (
 	// These are emitted when a node finishes execution on a worker.
 	SubjectNodeEnded = "OBSERVE.WORKFLOW.NODE.ENDED"
 
+	// SubjectSegmentSettled is the subject for segment.settled events: a plan v3 segment's status
+	// rows, emitted by Zeus once it accepts the segment's result or gives the segment up.
+	SubjectSegmentSettled = "OBSERVE.WORKFLOW.SEGMENT.SETTLED"
 )
 
 // SubjectForEventType returns the NATS subject for a given event type.
@@ -64,13 +66,15 @@ func SubjectForEventType(eventType string) string {
 		return SubjectNodeStarted
 	case TypeNodeEnded:
 		return SubjectNodeEnded
+	case TypeSegmentSettled:
+		return SubjectSegmentSettled
 	default:
 		return ""
 	}
 }
 
 // SubjectForEventTypeWithEnv returns the NATS subject for an event type, appending
-// .<environment_id> when environmentID is non-empty (Phase C observation routing).
+// .<environment_id> when environmentID is non-empty (runner-scoped observation routing).
 func SubjectForEventTypeWithEnv(eventType, environmentID string) string {
 	base := SubjectForEventType(eventType)
 	if base == "" || environmentID == "" {

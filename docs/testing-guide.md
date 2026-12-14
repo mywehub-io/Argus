@@ -21,8 +21,10 @@ All tests are in the `tests/` package and run without external dependencies.
 
 ## `MockJetStream`
 
-`tests/nats_mock_test.go` provides `MockJetStream`, which implements `nats.JetStreamContext`
-in memory. Use it to test observers without a running NATS server.
+`tests/nats_mock_test.go` provides `MockJetStream`, which implements `jetstream.JetStream`
+(`github.com/nats-io/nats.go/jetstream`) in memory: the stream lookup, create, update and delete
+calls and `Publish`/`PublishMsg`. Any other method panics.
+Use it to test observers without a running NATS server.
 
 ```go
 js := tests.NewMockJetStream()
@@ -101,7 +103,7 @@ docker run -p 4222:4222 nats -js
 
 ```go
 nc, _ := nats.Connect("nats://localhost:4222")
-js, _ := nc.JetStream()
+js, _ := jetstream.New(nc)
 obs, _ := observer.NewObserver(js, observer.DefaultOptions(), zap.NewNop())
 ```
 
