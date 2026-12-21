@@ -11,6 +11,21 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
 - `` `internal:` `` — infrastructure or implementation detail: internal telemetry,
   private refactors, dependency bumps. Omit from external release notes.
 
+## [Unreleased]
+
+### Node events cost less CPU and memory
+
+- `public:` `emitter.ScanFiles` no longer decodes the document: one without a `$file` key is only
+  searched for it, and one with file references is walked in place. The references found are the
+  same. They now come in document order; before, references under different keys of an object came
+  in a random order, so an event emitted twice could get two deduplication ids.
+- `public:` `NodeEndEmitParams.OutputJSON` takes an output that is already encoded, in place of
+  `Output`. `NodeStartEmitParams.KeepInput` and `Document.KeepData` let the document lane keep the
+  caller's bytes instead of copying them.
+- `internal:` A queued event no longer keeps the node's decoded output, or a second copy of its
+  input, until it is published, and a document is released once it is written.
+- `internal:` `Event.DedupID` and the publisher's debug log line allocate less.
+
 ## [0.11.0] — 2026-12-10
 
 ### Breaking: the observer takes a `jetstream.JetStream`

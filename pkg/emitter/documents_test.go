@@ -138,3 +138,46 @@ func TestNodeEndCarriesLoopItemCounts(t *testing.T) {
 		t.Fatalf("a node outside a loop carries counts: %v", plain)
 	}
 }
+
+// OutputJSON is written as it is, in place of Output, and the event is the same.
+func TestNodeEndTakesEncodedOutput(t *testing.T) {
+	obs := &captureObserver{}
+	w := &fakeWriter{}
+	em := NewArgusNodeEndEmitter(obs, w, nil)
+	p := NodeEndEmitParams{ClientID: "c", WorkflowID: "w", RunID: "r", NodeID: "n", Output: json.RawMessage(fileOut)}
+	if err := em.EmitNodeEnd(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	p.Output, p.OutputJSON = "ignored", []byte(fileOut)
+	if err := em.EmitNodeEnd(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if string(w.data[0]) != string(w.data[1]) {
+		t.Fatalf("documents differ:\n%s\n%s", w.data[0], w.data[1])
+	}
+	var a, b event.EndNode
+	_ = json.Unmarshal(obs.events[0].Data, &a)
+	_ = json.Unmarshal(obs.events[1].Data, &b)
+	if len(a.Output.Files) != 2 || !sameFiles(a.Output.Files, b.Output.Files) {
+		t.Fatalf("files differ: %+v %+v", a.Output, b.Output)
+	}
+}
+
+// The lane copies an input the caller may reuse, and keeps one it was given.
+func TestLaneCopiesOnlyAnInputItWasNotGiven(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		w := &fakeWriter{}
+		em := NewArgusNodeStartEmitter(&captureObserver{}, w, nil)
+		lane := NewLane(LaneOptions{}, nil)
+		in := []byte(`{"a":1}`)
+		if err := em.EmitNodeStart(WithLane(context.Background(), lane), NodeStartEmitParams{ClientID: "c", WorkflowID: "w", RunID: "r", NodeID: "n", Input: in, KeepInput: keep}); err != nil {
+			t.Fatal(err)
+		}
+		if err := lane.Drain(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if shared := &w.data[0][0] == &in[0]; shared != keep {
+			t.Fatalf("KeepInput %v: shared %v", keep, shared)
+		}
+	}
+}

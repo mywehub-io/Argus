@@ -238,11 +238,12 @@ func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []b
 		return fmt.Errorf("publisher: publish failed: %w", err)
 	}
 
-	p.logger.Debug("Published message",
-		zap.String("msg_id", msgID),
-		zap.String("subject", subject),
-		zap.String("stream", ack.Stream),
-		zap.Uint64("sequence", ack.Sequence))
+	if ce := p.logger.Check(zap.DebugLevel, "Published message"); ce != nil {
+		ce.Write(zap.String("msg_id", msgID),
+			zap.String("subject", subject),
+			zap.String("stream", ack.Stream),
+			zap.Uint64("sequence", ack.Sequence))
+	}
 
 	return nil
 }
