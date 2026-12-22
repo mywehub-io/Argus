@@ -18,13 +18,16 @@ type NodeEndEmitter interface {
 
 // NodeEndEmitParams contains all data needed to emit terminal node state.
 type NodeEndEmitParams struct {
-	ClientID      string
-	ProjectID     string
-	WorkflowID    string
-	RunID         string
-	NodeID        string
-	Label         string
-	Output        interface{}
+	ClientID   string
+	ProjectID  string
+	WorkflowID string
+	RunID      string
+	NodeID     string
+	Label      string
+	Output     interface{}
+	// OutputJSON is the output already encoded as JSON; when set it is written as it is and Output
+	// is ignored. The emitter keeps it, so the caller must not change it afterwards.
+	OutputJSON    []byte
 	HasError      bool
 	ErrorMessage  string
 	ContainsNodes []string
@@ -73,15 +76,20 @@ func (e *ArgusNodeEndEmitter) EmitNodeEnd(ctx context.Context, params NodeEndEmi
 		return nil
 	}
 
-	// Marshal output as-is (no label wrapping)
-	jsonBytes, err := json.Marshal(params.Output)
-	if err != nil {
-		e.logger.Error("failed to marshal node output for observation",
-			zap.String("node_id", params.NodeID),
-			zap.Error(err),
-		)
-		return err
+	jsonBytes := params.OutputJSON
+	if len(jsonBytes) == 0 {
+		// Marshal output as-is (no label wrapping)
+		var err error
+		if jsonBytes, err = json.Marshal(params.Output); err != nil {
+			e.logger.Error("failed to marshal node output for observation",
+				zap.String("node_id", params.NodeID),
+				zap.Error(err),
+			)
+			return err
+		}
 	}
+	// send needs neither, and on a lane it would keep both in memory until the event is published.
+	params.Output, params.OutputJSON = nil, nil
 
 	target := DocumentTarget{WorkflowID: params.WorkflowID, RunID: params.RunID, NodeID: params.NodeID, Direction: DirectionOutput}
 	endedAt := time.Now()
@@ -89,7 +97,7 @@ func (e *ArgusNodeEndEmitter) EmitNodeEnd(ctx context.Context, params NodeEndEmi
 		return e.send(ctx, params, endedAt, payload)
 	}
 	if lane := LaneFrom(ctx); lane != nil {
-		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: jsonBytes, submitted: endedAt, send: send})
+		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: jsonBytes, owned: true, submitted: endedAt, send: send})
 	}
 
 	payload, err := documentPayload(ctx, e.documents, target, jsonBytes)
@@ -154,6 +162,9 @@ type NodeStartEmitParams struct {
 	NodeID     string
 	Label      string // Human-readable node label (e.g. from execution plan)
 	Input      []byte
+	// KeepInput lets the emitter keep Input instead of copying it for the document lane. Set it only
+	// when nothing changes Input afterwards.
+	KeepInput bool
 }
 
 // ArgusNodeStartEmitter implements NodeStartEmitter using Argus observer.
@@ -198,13 +209,15 @@ func (e *ArgusNodeStartEmitter) EmitNodeStart(ctx context.Context, params NodeSt
 	}
 	target := DocumentTarget{WorkflowID: params.WorkflowID, RunID: params.RunID, NodeID: params.NodeID, Direction: DirectionInput}
 	startedAt := time.Now()
+	input := params.Input
+	params.Input = nil // send does not need it, and on a lane would keep it until the event is published
 	send := func(ctx context.Context, payload *event.Payload) error {
 		return e.send(ctx, params, startedAt, payload)
 	}
 	// A node with empty input still started: its node.started goes without an input document, so
 	// Athena has its start time. On a lane it keeps
 	// its place in the chain; nothing is written.
-	if len(params.Input) == 0 {
+	if len(input) == 0 {
 		if lane := LaneFrom(ctx); lane != nil {
 			return lane.submit(ctx, laneJob{writer: e.documents, target: target, submitted: startedAt, send: send,
 				build: func(context.Context) ([]byte, error) { return nil, nil }})
@@ -212,10 +225,10 @@ func (e *ArgusNodeStartEmitter) EmitNodeStart(ctx context.Context, params NodeSt
 		return send(ctx, &event.Payload{})
 	}
 	if lane := LaneFrom(ctx); lane != nil {
-		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: params.Input, submitted: startedAt, send: send})
+		return lane.submit(ctx, laneJob{writer: e.documents, target: target, data: input, owned: params.KeepInput, submitted: startedAt, send: send})
 	}
 
-	payload, err := documentPayload(ctx, e.documents, target, params.Input)
+	payload, err := documentPayload(ctx, e.documents, target, input)
 	if err != nil {
 		e.logger.Warn("node input document not written, sending node.started without input",
 			zap.String("node_id", params.NodeID), zap.Error(err))

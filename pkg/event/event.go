@@ -166,13 +166,16 @@ func (e *Event) ParseData(dest any) error {
 // retried unit with a different outcome, get different ids. The timestamp is left out on purpose:
 // a retry stamps a new one.
 func (e *Event) DedupID() string {
-	h := sha256.New()
-	for _, part := range []string{e.Type, e.EnvironmentID, e.ClientID, e.WorkflowID, e.RunID, e.NodeID} {
-		h.Write([]byte(part))
-		h.Write([]byte{0})
+	var scratch [320]byte // holds a type and five UUIDs
+	head := scratch[:0]
+	for _, part := range [...]string{e.Type, e.EnvironmentID, e.ClientID, e.WorkflowID, e.RunID, e.NodeID} {
+		head = append(append(head, part...), 0)
 	}
+	h := sha256.New()
+	h.Write(head)
 	h.Write(e.Data)
-	return hex.EncodeToString(h.Sum(nil))[:32]
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(h.Sum(sum[:0])[:16])
 }
 
 // EmitID returns the id to publish the event under: DedupID when the ID is empty or still the

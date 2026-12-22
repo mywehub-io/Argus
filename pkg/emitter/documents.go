@@ -3,7 +3,6 @@ package emitter
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/wehubfusion/Argus/pkg/event"
@@ -35,42 +34,17 @@ type DocumentWriter interface {
 const maxFileScanDepth = 16
 
 // ScanFiles returns every file reference ({"$file":{...}}, alone or as a files list item) in a
-// JSON document, keyed by its JSON pointer. A document that is not JSON has none.
+// JSON document, keyed by its JSON pointer, in document order. A document that is not JSON has none.
 func ScanFiles(data []byte, direction string) []event.PortFile {
-	if len(data) == 0 {
+	if !mayHoldFileKey(data) || !json.Valid(data) {
 		return nil
 	}
-	var doc interface{}
-	if json.Unmarshal(data, &doc) != nil {
+	s := fileScanner{b: data, direction: direction}
+	s.value(0)
+	if s.bad || len(s.out) == 0 {
 		return nil
 	}
-	var out []event.PortFile
-	scanFiles(doc, "", direction, 0, &out)
-	return out
-}
-
-func scanFiles(v interface{}, ptr, direction string, depth int, out *[]event.PortFile) {
-	if depth > maxFileScanDepth {
-		return
-	}
-	switch t := v.(type) {
-	case map[string]interface{}:
-		if ref, ok := parseFileRef(t["$file"]); ok {
-			key := ptr
-			if key == "" {
-				key = "/"
-			}
-			*out = append(*out, event.PortFile{Key: key, Direction: direction, File: ref})
-			return
-		}
-		for k, x := range t {
-			scanFiles(x, ptr+"/"+escapePointer(k), direction, depth+1, out)
-		}
-	case []interface{}:
-		for i, x := range t {
-			scanFiles(x, ptr+"/"+strconv.Itoa(i), direction, depth+1, out)
-		}
-	}
+	return s.out
 }
 
 // parseFileRef reads the object under "$file". A reference needs a path; the rest is optional.

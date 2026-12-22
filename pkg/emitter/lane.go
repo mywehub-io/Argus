@@ -173,6 +173,8 @@ type laneJob struct {
 	writer DocumentWriter
 	target DocumentTarget
 	data   []byte
+	// owned is set when nobody else changes data, so the lane keeps it without a copy.
+	owned bool
 	// build, when set, produces the document on the lane instead of data.
 	build     func(ctx context.Context) ([]byte, error)
 	submitted time.Time
@@ -193,6 +195,9 @@ type Document struct {
 	// means there is no document: the event is sent without one and nothing is written.
 	Data  []byte
 	Build func(ctx context.Context) ([]byte, error)
+	// KeepData lets the lane keep Data instead of copying it. Set it only when nothing changes Data
+	// afterwards.
+	KeepData bool
 	// Send builds the event around the document's payload and hands it to the observer. The
 	// payload is empty when the document could not be built or written. Send runs after the
 	// chain's earlier events have been published.
@@ -207,7 +212,7 @@ func (l *Lane) Submit(ctx context.Context, d Document) error {
 	if d.Send == nil || (d.Data == nil && d.Build == nil) {
 		return fmt.Errorf("emitter: lane submit needs a document (Data or Build) and Send")
 	}
-	return l.submit(ctx, laneJob{writer: d.Writer, target: d.Target, data: d.Data, build: d.Build, submitted: time.Now(), send: d.Send})
+	return l.submit(ctx, laneJob{writer: d.Writer, target: d.Target, data: d.Data, owned: d.KeepData, build: d.Build, submitted: time.Now(), send: d.Send})
 }
 
 // submit hands a job to the lane. It returns once the job is queued, or, when the lane is full,
@@ -240,8 +245,10 @@ func (l *Lane) submit(ctx context.Context, job laneJob) error {
 		h(int(n))
 	}
 	// The caller may reuse its buffer once this returns (a node's input is the unit's resolved
-	// payload), so the lane keeps its own copy.
-	job.data = append([]byte(nil), job.data...)
+	// payload), so the lane keeps its own copy unless it was given the buffer.
+	if !job.owned && job.data != nil {
+		job.data = append(make([]byte, 0, len(job.data)), job.data...)
+	}
 	go func() { _ = l.run(context.WithoutCancel(ctx), job, prev, done, n, true) }()
 	return nil
 }
@@ -276,6 +283,7 @@ func (l *Lane) run(ctx context.Context, job laneJob, prev, done chan struct{}, q
 	if !ok {
 		return l.abandon(ctx, job, prev, finish)
 	}
+	job.data = nil // written: not kept while the chain's earlier events are published
 	if prev != nil {
 		select {
 		case <-prev:
