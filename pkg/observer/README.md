@@ -100,8 +100,9 @@ All fields have defaults; call `DefaultOptions()` to start.
 | Field | Default | Description |
 |---|---|---|
 | `StreamName` | `"OBSERVATION"` | JetStream stream that receives all observation events |
-| `StreamMaxAge` | 30 days | How long the stream retains messages |
-| `StreamMaxMsgs` | 1 000 000 | Maximum messages stored in the stream |
+| `StreamMaxAge` | 30 days | How long the stream keeps an event nobody has handled |
+| `StreamMaxMsgs` | 3 000 000 | Maximum events stored in the stream. An existing stream is brought to it at start |
+| `StreamMaxBytes` | 4 GiB | Maximum size of the stream on disk. An existing stream is brought to it at start |
 | `PublishTimeout` | 5 s | Context deadline added to each NATS publish call |
 | `AsyncQueueSize` | 0 (sync) | Above 0, async mode with a queue of this many events (`WithAsync`) |
 | `AsyncWorkers` | 4 | Goroutines publishing queued events. Events can reach the stream out of order |
@@ -109,6 +110,12 @@ All fields have defaults; call `DefaultOptions()` to start.
 | `CloseFlushTimeout` | 5 s | How long `Close` waits for the queue when `ctx` has no deadline |
 
 (`pkg/observer/options.go`)
+
+The observer creates a missing stream as a **work queue**: an event leaves it once its consumer
+acknowledges it, and a full stream refuses new events, so `Emit` returns an error (in async mode the
+event is counted as failed). A stream that already exists keeps its retention. One on limits
+retention keeps handled events too and, when full, drops its oldest. See
+[NATS contract](../../README.md#nats-contract) for what a work queue asks of its consumer.
 
 Fluent builder:
 

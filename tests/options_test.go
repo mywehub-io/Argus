@@ -16,8 +16,8 @@ func TestDefaultOptions(t *testing.T) {
 	if opts.StreamMaxAge != 30*24*time.Hour {
 		t.Errorf("Expected StreamMaxAge 30 days, got %v", opts.StreamMaxAge)
 	}
-	if opts.StreamMaxMsgs != 1000000 {
-		t.Errorf("Expected StreamMaxMsgs 1000000, got %d", opts.StreamMaxMsgs)
+	if opts.StreamMaxMsgs != 3000000 {
+		t.Errorf("Expected StreamMaxMsgs 3000000, got %d", opts.StreamMaxMsgs)
 	}
 	if opts.PublishTimeout != 5*time.Second {
 		t.Errorf("Expected PublishTimeout 5s, got %v", opts.PublishTimeout)
@@ -54,7 +54,7 @@ func TestOptions_WithStreamMaxMsgs(t *testing.T) {
 	newMaxMsgs := int64(2000000)
 	newOpts := opts.WithStreamMaxMsgs(newMaxMsgs)
 
-	if opts.StreamMaxMsgs != 1000000 {
+	if opts.StreamMaxMsgs != 3000000 {
 		t.Errorf("Original StreamMaxMsgs should be unchanged, got %d", opts.StreamMaxMsgs)
 	}
 	if newOpts.StreamMaxMsgs != newMaxMsgs {

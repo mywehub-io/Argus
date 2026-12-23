@@ -28,7 +28,7 @@ type PublisherConfig struct {
 	StreamMaxMsgs  int64
 	StreamMaxBytes int64
 	PublishTimeout time.Duration
-	// VerifyOnly stops the publisher creating the stream or changing its size cap: it only looks
+	// VerifyOnly stops the publisher creating the stream or changing its limits: it only looks
 	// the stream up. A missing stream is then not an error at start; events are refused until
 	// the platform creates it. A customer runner in NATS operator mode may not create streams.
 	VerifyOnly bool
@@ -107,7 +107,7 @@ func streamAPIContext() (context.Context, context.CancelFunc) {
 }
 
 // ensureStream creates the observation stream if it does not already exist, and brings an
-// existing one to the configured size cap (it used to be left as created, with no cap at all).
+// existing one to the configured limits (see ensureLimits).
 func (p *Publisher) ensureStream() error {
 	lookupCtx, cancelLookup := streamAPIContext()
 	var streamInfo *jetstream.StreamInfo
@@ -127,7 +127,7 @@ func (p *Publisher) ensureStream() error {
 		if p.config.VerifyOnly {
 			return nil
 		}
-		return p.ensureSizeCap(streamInfo.Config)
+		return p.ensureLimits(streamInfo.Config)
 	}
 	if p.config.VerifyOnly {
 		return fmt.Errorf("stream %q: %w", p.config.StreamName, ErrStreamMissingVerifyOnly)
@@ -137,13 +137,14 @@ func (p *Publisher) ensureStream() error {
 		Name:     p.config.StreamName,
 		Subjects: []string{event.SubjectPatternAll},
 		Storage:  jetstream.FileStorage,
-		MaxAge:   p.config.StreamMaxAge,
-		MaxMsgs:  p.config.StreamMaxMsgs,
-		MaxBytes: p.config.StreamMaxBytes,
-		// Above a limit the oldest events go: events are kept by limits, not removed on ack, so
-		// refusing new ones would stop monitoring once the stream filled.
-		Discard:  jetstream.DiscardOld,
-		Replicas: streamReplicas(),
+		// An event leaves the stream when its consumer acknowledges it, so the limits count only
+		// events nobody has handled yet.
+		Retention: jetstream.WorkQueuePolicy,
+		Discard:   discardFor(jetstream.WorkQueuePolicy),
+		MaxAge:    p.config.StreamMaxAge,
+		MaxMsgs:   p.config.StreamMaxMsgs,
+		MaxBytes:  p.config.StreamMaxBytes,
+		Replicas:  streamReplicas(),
 	}
 	createCtx, cancelCreate := streamAPIContext()
 	defer cancelCreate()
@@ -154,30 +155,54 @@ func (p *Publisher) ensureStream() error {
 	p.logger.Info("Created observation stream",
 		zap.String("stream", p.config.StreamName),
 		zap.Strings("subjects", streamConfig.Subjects),
+		zap.Stringer("retention", streamConfig.Retention),
 		zap.Duration("max_age", streamConfig.MaxAge),
 		zap.Int64("max_msgs", streamConfig.MaxMsgs),
 		zap.Int64("max_bytes", streamConfig.MaxBytes))
 	return nil
 }
 
-// ensureSizeCap updates an existing stream whose size cap differs from the configured one. Only
-// MaxBytes and Discard change. Lowering the cap below the stream's size drops its oldest events.
-func (p *Publisher) ensureSizeCap(cfg jetstream.StreamConfig) error {
-	if p.config.StreamMaxBytes <= 0 || (cfg.MaxBytes == p.config.StreamMaxBytes && cfg.Discard == jetstream.DiscardOld) {
+// discardFor is what a full stream of this retention does. A work queue holds only unhandled
+// events, so it refuses new ones: the publisher sees the failure and counts it, where dropping the
+// oldest would lose an accepted event without a trace. A stream on any other retention also holds
+// events already handled, so refusing new ones would stop monitoring once it filled: its oldest go.
+func discardFor(retention jetstream.RetentionPolicy) jetstream.DiscardPolicy {
+	if retention == jetstream.WorkQueuePolicy {
+		return jetstream.DiscardNew
+	}
+	return jetstream.DiscardOld
+}
+
+// ensureLimits brings an existing stream to the configured MaxMsgs and MaxBytes, and to the
+// discard policy its retention needs (discardFor). Nothing else changes: a limit that is not
+// configured stays as it is, and so does the retention, which NATS cannot change to or from a work
+// queue. Lowering a limit below what a stream on limits retention holds drops its oldest events.
+func (p *Publisher) ensureLimits(current jetstream.StreamConfig) error {
+	wanted := current
+	if p.config.StreamMaxMsgs > 0 {
+		wanted.MaxMsgs = p.config.StreamMaxMsgs
+	}
+	if p.config.StreamMaxBytes > 0 {
+		wanted.MaxBytes = p.config.StreamMaxBytes
+	}
+	wanted.Discard = discardFor(current.Retention)
+	if wanted.MaxMsgs == current.MaxMsgs && wanted.MaxBytes == current.MaxBytes && wanted.Discard == current.Discard {
 		return nil
 	}
-	previous := cfg.MaxBytes
-	cfg.MaxBytes = p.config.StreamMaxBytes
-	cfg.Discard = jetstream.DiscardOld
 	ctx, cancel := streamAPIContext()
 	defer cancel()
-	if _, err := p.js.UpdateStream(ctx, cfg); err != nil {
-		return fmt.Errorf("failed to set the observation stream's size cap: %w", err)
+	if _, err := p.js.UpdateStream(ctx, wanted); err != nil {
+		return fmt.Errorf("failed to set the observation stream's limits: %w", err)
 	}
-	p.logger.Info("Updated the observation stream's size cap",
+	p.logger.Info("Updated the observation stream's limits",
 		zap.String("stream", p.config.StreamName),
-		zap.Int64("from", previous),
-		zap.Int64("to", cfg.MaxBytes))
+		zap.Stringer("retention", current.Retention),
+		zap.Int64("max_msgs_from", current.MaxMsgs),
+		zap.Int64("max_msgs_to", wanted.MaxMsgs),
+		zap.Int64("max_bytes_from", current.MaxBytes),
+		zap.Int64("max_bytes_to", wanted.MaxBytes),
+		zap.Stringer("discard_from", current.Discard),
+		zap.Stringer("discard_to", wanted.Discard))
 	return nil
 }
 

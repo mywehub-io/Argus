@@ -15,11 +15,14 @@ type Options struct {
 	// Default: 30 days
 	StreamMaxAge time.Duration
 
-	// StreamMaxMsgs is the maximum number of messages in the stream
-	// Default: 1000000
+	// StreamMaxMsgs is the maximum number of events in the stream. An existing stream is brought to
+	// this value at start. The stream the observer creates is a work queue, which holds only the
+	// events nobody has handled yet and refuses new ones when full; a stream made before that, on
+	// limits retention, also holds handled events and drops its oldest.
+	// Default: 3000000
 	StreamMaxMsgs int64
 
-	// StreamMaxBytes caps the stream's size on disk; above it the oldest events are dropped. An
+	// StreamMaxBytes caps the stream's size on disk; a full stream does as StreamMaxMsgs says. An
 	// existing stream is brought to this value at start. Without it OBSERVATION grew to 14 GB and,
 	// with the other streams, filled the NATS disk (UAT incident 08/10/2026, C2).
 	// Default: 4 GiB
@@ -41,7 +44,7 @@ type Options struct {
 	// Default: 30 seconds.
 	DropLogInterval time.Duration
 
-	// VerifyOnly stops the observer creating the observation stream or changing its size cap; it
+	// VerifyOnly stops the observer creating the observation stream or changing its limits; it
 	// only looks the stream up. Events are refused (and counted as failed) while the stream is
 	// missing, and published once the platform creates it. A customer runner in NATS operator
 	// mode is not allowed to create or update streams. Default: false (create if missing).
@@ -57,7 +60,7 @@ func DefaultOptions() Options {
 	return Options{
 		StreamName:        event.StreamName,
 		StreamMaxAge:      30 * 24 * time.Hour, // 30 days
-		StreamMaxMsgs:     1000000,
+		StreamMaxMsgs:     DefaultStreamMaxMsgs,
 		StreamMaxBytes:    DefaultStreamMaxBytes,
 		PublishTimeout:    5 * time.Second,
 		AsyncWorkers:      4,
@@ -89,6 +92,9 @@ func (o Options) WithStreamMaxAge(age time.Duration) Options {
 	o.StreamMaxAge = age
 	return o
 }
+
+// DefaultStreamMaxMsgs is the default StreamMaxMsgs.
+const DefaultStreamMaxMsgs int64 = 3_000_000
 
 // DefaultStreamMaxBytes is the default StreamMaxBytes, 4 GiB.
 const DefaultStreamMaxBytes int64 = 4 << 30

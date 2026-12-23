@@ -53,7 +53,7 @@ func TestVerifyOnly_MissingStreamWaitsForPlatform(t *testing.T) {
 	}
 }
 
-// A verify-only publisher leaves an existing stream's size cap as it is.
+// A verify-only publisher leaves an existing stream's limits as they are.
 func TestVerifyOnly_ExistingStreamIsNotUpdated(t *testing.T) {
 	js := NewMockJetStream()
 	if _, err := js.AddStream(jetstream.StreamConfig{Name: "OBSERVATION", Subjects: []string{"OBSERVE.>"}}); err != nil {
