@@ -29,6 +29,15 @@ type MockJetStream struct {
 	// requireStream makes Publish behave like the server when no stream exists: the request
 	// has no responders, which the client reports as ErrNoStreamResponse.
 	requireStream bool
+	// unanswered is how many of the next publishes get no answer: they end with their context.
+	unanswered int
+}
+
+// LeaveUnanswered makes the next n publishes get no answer, as when the server drops them.
+func (m *MockJetStream) LeaveUnanswered(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.unanswered = n
 }
 
 // mockStream is the jetstream.Stream the mock returns: only Info and CachedInfo are implemented.
@@ -123,8 +132,14 @@ func (m *MockJetStream) DeleteStream(_ context.Context, name string) error {
 }
 
 // Publish publishes a message and captures it for verification.
-func (m *MockJetStream) Publish(_ context.Context, subject string, data []byte, _ ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
+func (m *MockJetStream) Publish(ctx context.Context, subject string, data []byte, _ ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
 	m.mu.Lock()
+	if m.unanswered > 0 {
+		m.unanswered--
+		m.mu.Unlock()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	defer m.mu.Unlock()
 
 	if m.publishErr != nil {

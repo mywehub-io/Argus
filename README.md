@@ -291,7 +291,7 @@ type Options struct {
     DropOnFull      bool          // Drop events when buffer full (default: true)
     StreamName      string        // JetStream stream name (default: "OBSERVATION")
     StreamMaxAge    time.Duration // Stream retention period (default: 30 days)
-    StreamMaxMsgs   int64         // Max messages in stream (default: 1000000)
+    StreamMaxMsgs   int64         // Max events in stream (default: 3000000)
     PublishTimeout  time.Duration // Publish timeout (default: 5 seconds)
 }
 ```
@@ -329,6 +329,13 @@ Producers and consumers share a single contract defined in `pkg/event`:
 * **Subscribe-all pattern**: `event.SubjectPatternAll` (`"OBSERVE.>"`) — use this to consume all observation events from the stream
 
 Consumers (e.g. Athena) should subscribe to the stream `event.StreamName` with subject `event.SubjectPatternAll` (or a more specific pattern) so they receive events published by Argus/Zeus.
+
+The observer creates the stream as a work queue, which NATS holds to these rules:
+
+* **One consumer per event**: two consumers whose subject filters overlap are refused. Several instances share one durable.
+* **Explicit acknowledgement**: an event is deleted when it is acknowledged, so acknowledge it only once it is handled.
+* **Deliver from the start**: a consumer that asks to start at a time or a sequence is refused (`DeliverAllPolicy` only).
+* **Used-up deliveries**: an event past `MaxDeliver` stays in the stream until `StreamMaxAge`, and a new durable receives it again.
 
 ---
 

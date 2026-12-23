@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -336,37 +337,90 @@ func TestPublisher_EnsureStream_UsesExistingStream(t *testing.T) {
 	}
 }
 
-// The observation stream gets a size cap that drops its oldest events: a new stream is created
-// with it, an existing stream without it is updated once, and a stream already capped is left
-// alone (UAT incident 08/10/2026, C2).
-func TestPublisherCapsTheStreamSize(t *testing.T) {
-	logger := zap.NewNop()
-	config := nats.PublisherConfig{StreamName: "OBS", StreamMaxAge: time.Hour, StreamMaxMsgs: 10, StreamMaxBytes: 4 << 30, PublishTimeout: time.Second}
+// A new stream is a work queue that refuses events when full, with the configured limits.
+func TestPublisherCreatesAWorkQueue(t *testing.T) {
+	js := NewMockJetStream()
+	if _, err := nats.NewPublisher(js, limitsConfig(), zap.NewNop()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := js.GetStreams()["OBS"].Config
+	if cfg.Retention != jetstream.WorkQueuePolicy || cfg.Discard != jetstream.DiscardNew {
+		t.Fatalf("retention %v, discard %v; want a work queue that refuses new events", cfg.Retention, cfg.Discard)
+	}
+	if cfg.MaxMsgs != 10 || cfg.MaxBytes != 4<<30 || cfg.MaxAge != time.Hour {
+		t.Fatalf("max_msgs %d, max_bytes %d, max_age %v", cfg.MaxMsgs, cfg.MaxBytes, cfg.MaxAge)
+	}
+}
 
-	fresh := NewMockJetStream()
-	if _, err := nats.NewPublisher(fresh, config, logger); err != nil {
-		t.Fatal(err)
-	}
-	if cfg := fresh.GetStreams()["OBS"].Config; cfg.MaxBytes != 4<<30 || cfg.Discard != jetstream.DiscardOld {
-		t.Fatalf("new stream: max_bytes %d discard %v", cfg.MaxBytes, cfg.Discard)
-	}
+func limitsConfig() nats.PublisherConfig {
+	return nats.PublisherConfig{StreamName: "OBS", StreamMaxAge: time.Hour, StreamMaxMsgs: 10, StreamMaxBytes: 4 << 30, PublishTimeout: time.Second}
+}
 
-	old := NewMockJetStream()
-	if _, err := old.AddStream(jetstream.StreamConfig{Name: "OBS", Subjects: []string{"OBSERVE.>"}, MaxAge: 30 * 24 * time.Hour}); err != nil {
+// An existing stream is brought to the configured limits once, and to the discard policy its
+// retention needs. Everything else about it stays, its retention included.
+func TestPublisherBringsAnExistingStreamToItsLimits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		have    jetstream.StreamConfig
+		updates int
+		discard jetstream.DiscardPolicy
+	}{
+		"limits stream without caps": {
+			have: jetstream.StreamConfig{}, updates: 1, discard: jetstream.DiscardOld,
+		},
+		"limits stream with a lower message limit": {
+			have: jetstream.StreamConfig{MaxMsgs: 5, MaxBytes: 4 << 30}, updates: 1, discard: jetstream.DiscardOld,
+		},
+		"limits stream that refuses new events": {
+			have: jetstream.StreamConfig{MaxMsgs: 10, MaxBytes: 4 << 30, Discard: jetstream.DiscardNew}, updates: 1, discard: jetstream.DiscardOld,
+		},
+		"limits stream as configured": {
+			have: jetstream.StreamConfig{MaxMsgs: 10, MaxBytes: 4 << 30}, updates: 0, discard: jetstream.DiscardOld,
+		},
+		"work queue an older publisher set to drop its oldest": {
+			have:    jetstream.StreamConfig{Retention: jetstream.WorkQueuePolicy, MaxMsgs: 10, MaxBytes: 4 << 30},
+			updates: 1, discard: jetstream.DiscardNew,
+		},
+		"work queue as configured": {
+			have:    jetstream.StreamConfig{Retention: jetstream.WorkQueuePolicy, MaxMsgs: 10, MaxBytes: 4 << 30, Discard: jetstream.DiscardNew},
+			updates: 0, discard: jetstream.DiscardNew,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			js := NewMockJetStream()
+			tc.have.Name, tc.have.Subjects, tc.have.MaxAge = "OBS", []string{"PARKED.>"}, 30*24*time.Hour
+			if _, err := js.AddStream(tc.have); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // the second publisher finds nothing left to change
+				if _, err := nats.NewPublisher(js, limitsConfig(), zap.NewNop()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if js.Updates() != tc.updates {
+				t.Errorf("updates = %d, want %d", js.Updates(), tc.updates)
+			}
+			want := tc.have
+			want.MaxMsgs, want.MaxBytes, want.Discard = 10, 4<<30, tc.discard
+			if got := js.GetStreams()["OBS"].Config; !reflect.DeepEqual(got, want) {
+				t.Errorf("stream = %+v\nwant     %+v", got, want)
+			}
+		})
+	}
+}
+
+// A limit that is not configured is left as the stream has it.
+func TestPublisherLeavesAnUnconfiguredLimit(t *testing.T) {
+	js := NewMockJetStream()
+	if _, err := js.AddStream(jetstream.StreamConfig{Name: "OBS", Subjects: []string{"OBSERVE.>"}, MaxMsgs: 7, MaxBytes: 9}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nats.NewPublisher(old, config, logger); err != nil {
+	config := limitsConfig()
+	config.StreamMaxMsgs, config.StreamMaxBytes = 0, 0
+	if _, err := nats.NewPublisher(js, config, zap.NewNop()); err != nil {
 		t.Fatal(err)
 	}
-	cfg := old.GetStreams()["OBS"].Config
-	if old.Updates() != 1 || cfg.MaxBytes != 4<<30 || cfg.Discard != jetstream.DiscardOld || cfg.MaxAge != 30*24*time.Hour {
-		t.Fatalf("existing stream: updates %d, max_bytes %d, discard %v, max_age %v (other settings must stay)", old.Updates(), cfg.MaxBytes, cfg.Discard, cfg.MaxAge)
-	}
-	if _, err := nats.NewPublisher(old, config, logger); err != nil {
-		t.Fatal(err)
-	}
-	if old.Updates() != 1 {
-		t.Fatalf("an already capped stream was updated again (%d updates)", old.Updates())
+	if cfg := js.GetStreams()["OBS"].Config; js.Updates() != 0 || cfg.MaxMsgs != 7 || cfg.MaxBytes != 9 {
+		t.Fatalf("updates %d, max_msgs %d, max_bytes %d", js.Updates(), cfg.MaxMsgs, cfg.MaxBytes)
 	}
 }
 
@@ -393,6 +447,48 @@ func TestPublisherRecreatesALostStream(t *testing.T) {
 	}
 	if n := len(mockJS.GetPublishedMessages()); n != 1 {
 		t.Fatalf("published %d messages, want 1", n)
+	}
+}
+
+// An event the server never answered is sent once more within PublishTimeout. With no answer to that
+// either, or once the caller's own deadline has passed, the publish fails.
+func TestPublisherSendsAnUnansweredEventAgain(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	for name, tc := range map[string]struct {
+		unanswered int
+		callerWait time.Duration
+		stored     int
+	}{
+		"answered the second time":             {unanswered: 1, callerWait: time.Minute, stored: 1},
+		"never answered":                       {unanswered: 2, callerWait: time.Minute},
+		"the caller stops waiting before that": {unanswered: 1, callerWait: timeout / 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			js := NewMockJetStream()
+			config := limitsConfig()
+			config.PublishTimeout = timeout
+			pub, err := nats.NewPublisher(js, config, zap.NewNop())
+			if err != nil {
+				t.Fatal(err)
+			}
+			js.LeaveUnanswered(tc.unanswered)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.callerWait)
+			defer cancel()
+			began := time.Now()
+			err = pub.Publish(ctx, "test.subject", "id-1", []byte("x"))
+			if took := time.Since(began); took > timeout+100*time.Millisecond {
+				t.Errorf("took %v, more than PublishTimeout", took)
+			}
+			if stored := len(js.GetPublishedMessages()); stored != tc.stored {
+				t.Errorf("stored %d events, want %d", stored, tc.stored)
+			}
+			if tc.stored == 1 && err != nil {
+				t.Errorf("publish: %v", err)
+			}
+			if tc.stored == 0 && !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("got %v, want DeadlineExceeded", err)
+			}
+		})
 	}
 }
 
