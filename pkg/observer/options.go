@@ -28,7 +28,8 @@ type Options struct {
 	// Default: 4 GiB
 	StreamMaxBytes int64
 
-	// PublishTimeout is the timeout for publishing events to JetStream
+	// PublishTimeout is the timeout for publishing an event to JetStream. An event the server has
+	// not answered after half of it is sent once more, under the same message ID.
 	// Default: 5 seconds
 	PublishTimeout time.Duration
 

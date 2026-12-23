@@ -254,8 +254,13 @@ func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []b
 	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(http.Header(msg.Header)))
 
-	ack, err := p.js.PublishMsg(publishCtx, msg, jetstream.WithMsgID(msgID))
-	if streamGone(err) && p.recreateStream() {
+	// The server can drop a publish without answering it, for example while the stream's subjects or
+	// its leader change. The first attempt therefore gets half the time, and a second one the rest.
+	firstCtx, cancelFirst := context.WithTimeout(publishCtx, p.config.PublishTimeout/2)
+	ack, err := p.js.PublishMsg(firstCtx, msg, jetstream.WithMsgID(msgID))
+	cancelFirst()
+	unanswered := errors.Is(err, context.DeadlineExceeded) && publishCtx.Err() == nil
+	if unanswered || (streamGone(err) && p.recreateStream()) {
 		// The same message ID, so a first attempt that did land is deduplicated.
 		ack, err = p.js.PublishMsg(publishCtx, msg, jetstream.WithMsgID(msgID))
 	}

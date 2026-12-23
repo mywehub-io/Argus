@@ -26,6 +26,13 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
 - `public:` `StreamMaxMsgs` defaults to 3,000,000 (`observer.DefaultStreamMaxMsgs`; it was
   1,000,000), and an existing stream is brought to it at start, as `StreamMaxBytes` already was.
 
+### Fixed: an event the server never answered was lost
+
+- `public:` NATS can drop a publish without an answer, for example while a stream's subjects or its
+  leader change. The publisher waited the whole `PublishTimeout` and gave the event up. It now waits
+  half of it and sends the event once more under the same message ID, so an event that was stored
+  after all is not stored twice. `PublishTimeout` still bounds the whole publish.
+
 ### Node events cost less CPU and memory
 
 - `public:` `emitter.ScanFiles` no longer decodes the document: one without a `$file` key is only

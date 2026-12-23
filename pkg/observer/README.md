@@ -103,7 +103,7 @@ All fields have defaults; call `DefaultOptions()` to start.
 | `StreamMaxAge` | 30 days | How long the stream keeps an event nobody has handled |
 | `StreamMaxMsgs` | 3 000 000 | Maximum events stored in the stream. An existing stream is brought to it at start |
 | `StreamMaxBytes` | 4 GiB | Maximum size of the stream on disk. An existing stream is brought to it at start |
-| `PublishTimeout` | 5 s | Context deadline added to each NATS publish call |
+| `PublishTimeout` | 5 s | Time an event has to be stored. If the server has not answered after half of it, the event is sent once more under the same message ID |
 | `AsyncQueueSize` | 0 (sync) | Above 0, async mode with a queue of this many events (`WithAsync`) |
 | `AsyncWorkers` | 4 | Goroutines publishing queued events. Events can reach the stream out of order |
 | `DropLogInterval` | 30 s | Least time between two "events lost" log lines |

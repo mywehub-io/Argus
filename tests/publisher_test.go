@@ -450,6 +450,48 @@ func TestPublisherRecreatesALostStream(t *testing.T) {
 	}
 }
 
+// An event the server never answered is sent once more within PublishTimeout. With no answer to that
+// either, or once the caller's own deadline has passed, the publish fails.
+func TestPublisherSendsAnUnansweredEventAgain(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	for name, tc := range map[string]struct {
+		unanswered int
+		callerWait time.Duration
+		stored     int
+	}{
+		"answered the second time":             {unanswered: 1, callerWait: time.Minute, stored: 1},
+		"never answered":                       {unanswered: 2, callerWait: time.Minute},
+		"the caller stops waiting before that": {unanswered: 1, callerWait: timeout / 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			js := NewMockJetStream()
+			config := limitsConfig()
+			config.PublishTimeout = timeout
+			pub, err := nats.NewPublisher(js, config, zap.NewNop())
+			if err != nil {
+				t.Fatal(err)
+			}
+			js.LeaveUnanswered(tc.unanswered)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.callerWait)
+			defer cancel()
+			began := time.Now()
+			err = pub.Publish(ctx, "test.subject", "id-1", []byte("x"))
+			if took := time.Since(began); took > timeout+100*time.Millisecond {
+				t.Errorf("took %v, more than PublishTimeout", took)
+			}
+			if stored := len(js.GetPublishedMessages()); stored != tc.stored {
+				t.Errorf("stored %d events, want %d", stored, tc.stored)
+			}
+			if tc.stored == 1 && err != nil {
+				t.Errorf("publish: %v", err)
+			}
+			if tc.stored == 0 && !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("got %v, want DeadlineExceeded", err)
+			}
+		})
+	}
+}
+
 // When the stream cannot be created the publish still fails, with the original error.
 func TestPublisherReportsAStreamItCannotRecreate(t *testing.T) {
 	mockJS := NewMockJetStream()
