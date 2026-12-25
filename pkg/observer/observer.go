@@ -58,6 +58,10 @@ type observer struct {
 // publisher is what the observer publishes through; *nats.Publisher in production.
 type publisher interface {
 	Publish(ctx context.Context, subject, msgID string, data []byte) error
+	// PublishAsync sends an event without waiting; answer waits for the server's acknowledgement.
+	PublishAsync(ctx context.Context, subject, msgID string, data []byte) (answer func(context.Context) error)
+	// Close releases what PublishAsync keeps on the connection.
+	Close()
 }
 
 // NewObserver creates a new Observer instance that publishes through js, a JetStream handle
@@ -94,6 +98,14 @@ func NewObserver(js jetstream.JetStream, opts Options, logger *zap.Logger) (Obse
 		StreamMaxBytes: opts.StreamMaxBytes,
 		PublishTimeout: opts.PublishTimeout,
 		VerifyOnly:     opts.VerifyOnly,
+	}
+	if opts.AsyncQueueSize > 0 && opts.AsyncGroupWait > 0 {
+		// Half of PublishTimeout, as Publish gives an event before it sends it again.
+		async, err := nats.NewAsyncJetStream(js.Conn(), opts.PublishTimeout/2)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create the async publisher: %w", err)
+		}
+		publisherConfig.Async = async
 	}
 	publisher, err := nats.NewPublisher(js, publisherConfig, logger)
 	if err != nil {

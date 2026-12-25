@@ -187,6 +187,16 @@ opts := observer.DefaultOptions().
 obs, err := observer.NewObserver(js, opts, logger)
 ```
 
+For a process that emits many small events, queue them and send them in groups. `Emit` then returns at
+once, and the NATS servers do less work per event. See
+[pkg/observer](pkg/observer/README.md#sending-events-in-groups) for what changes.
+
+```go
+opts := observer.DefaultOptions().
+    WithAsync(10_000).
+    WithAsyncGroups(10 * time.Millisecond)
+```
+
 ### Emitting Events
 
 #### Basic Event

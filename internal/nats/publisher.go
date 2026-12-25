@@ -32,6 +32,8 @@ type PublisherConfig struct {
 	// the stream up. A missing stream is then not an error at start; events are refused until
 	// the platform creates it. A customer runner in NATS operator mode may not create streams.
 	VerifyOnly bool
+	// Async is what PublishAsync sends through (NewAsyncJetStream). Only PublishAsync needs it.
+	Async AsyncJetStream
 }
 
 // ErrStreamMissingVerifyOnly is returned when the stream does not exist and the publisher is
@@ -220,39 +222,17 @@ func (p *Publisher) ensureLimits(current jetstream.StreamConfig) error {
 // publish itself is wrapped in its own SpanKindProducer span — so a consumer that extracts the
 // header continues the emitting service's trace instead of starting a disconnected root.
 func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []byte) (err error) {
-	if subject == "" {
-		return fmt.Errorf("publisher: subject cannot be empty")
-	}
-	if msgID == "" {
-		return fmt.Errorf("publisher: message ID cannot be empty")
-	}
-	if len(data) == 0 {
-		return fmt.Errorf("publisher: data cannot be empty")
-	}
-
-	ctx, span := otel.Tracer("argus/nats-publisher").Start(ctx, subject, trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
-		attribute.String("messaging.system", "nats"),
-		attribute.String("messaging.destination.name", subject),
-		attribute.String("messaging.message.id", msgID),
-	))
-	defer func() {
-		if err != nil {
-			span.RecordError(err)
-		}
-		span.End()
-	}()
-
-	// Fast-path: reject immediately if the caller's context is already done.
-	if err = ctx.Err(); err != nil {
-		return fmt.Errorf("publisher: context already done: %w", err)
+	ctx, span, err := startPublish(ctx, subject, msgID, data)
+	defer func() { endPublish(span, err) }()
+	if err != nil {
+		return err
 	}
 
 	// Apply per-publish timeout as a tighter bound on the caller's context.
 	publishCtx, cancel := context.WithTimeout(ctx, p.config.PublishTimeout)
 	defer cancel()
 
-	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
-	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(http.Header(msg.Header)))
+	msg := newMsg(ctx, subject, data)
 
 	// The server can drop a publish without answering it, for example while the stream's subjects or
 	// its leader change. The first attempt therefore gets half the time, and a second one the rest.
@@ -276,6 +256,48 @@ func (p *Publisher) Publish(ctx context.Context, subject, msgID string, data []b
 	}
 
 	return nil
+}
+
+// startPublish checks an event and starts the span of its publish, which the returned context carries.
+// The caller ends the span with endPublish, also after an error; an event that fails the check gets none.
+func startPublish(ctx context.Context, subject, msgID string, data []byte) (context.Context, trace.Span, error) {
+	if subject == "" {
+		return ctx, nil, fmt.Errorf("publisher: subject cannot be empty")
+	}
+	if msgID == "" {
+		return ctx, nil, fmt.Errorf("publisher: message ID cannot be empty")
+	}
+	if len(data) == 0 {
+		return ctx, nil, fmt.Errorf("publisher: data cannot be empty")
+	}
+	ctx, span := otel.Tracer("argus/nats-publisher").Start(ctx, subject, trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
+		attribute.String("messaging.system", "nats"),
+		attribute.String("messaging.destination.name", subject),
+		attribute.String("messaging.message.id", msgID),
+	))
+	// Fast-path: reject immediately if the caller's context is already done.
+	if err := ctx.Err(); err != nil {
+		return ctx, span, fmt.Errorf("publisher: context already done: %w", err)
+	}
+	return ctx, span, nil
+}
+
+// endPublish ends the span of a publish that ended with err.
+func endPublish(span trace.Span, err error) {
+	if span == nil {
+		return
+	}
+	if err != nil {
+		span.RecordError(err)
+	}
+	span.End()
+}
+
+// newMsg is the message for an event, with ctx's span as its W3C traceparent.
+func newMsg(ctx context.Context, subject string, data []byte) *nats.Msg {
+	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(http.Header(msg.Header)))
+	return msg
 }
 
 // streamGone reports whether a publish failed because no stream takes its subject: the stream
