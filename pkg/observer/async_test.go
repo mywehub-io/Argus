@@ -28,6 +28,12 @@ func (f *fakePublisher) Publish(ctx context.Context, subject, msgID string, data
 	return nil
 }
 
+func (f *fakePublisher) PublishAsync(ctx context.Context, subject, msgID string, data []byte) func(context.Context) error {
+	panic("only an observer that sends in groups publishes asynchronously")
+}
+
+func (f *fakePublisher) Close() {}
+
 func (f *fakePublisher) count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

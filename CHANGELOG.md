@@ -13,6 +13,21 @@ Each entry is tagged `` `public:` `` or `` `internal:` ``:
 
 ## [Unreleased]
 
+### Events can be sent in groups
+
+- `public:` `Options.AsyncGroupWait` (`WithAsyncGroups`) makes async mode send events in groups: the
+  first event of a group waits up to that long for others, and up to 64 are sent together, in order.
+  Storing them then costs the NATS servers less, because they exchange messages per group and not per
+  event. It is off by default, and nothing changes without it.
+- `public:` In groups, an event the stream did not store is sent again until it is stored. While the
+  stream is full or stores nothing none is given up; events wait in the queue, and one that finds it
+  full is dropped. An event that gets no answer three times while others are stored is counted as
+  failed.
+- `public:` `observer.SendNow(obs)` sends the events emitted so far at once and tells when they are
+  handed to the connection. Use it before you publish something that must not overtake them.
+- `internal:` `Close` ends the wait for answers when its time is up, and releases what the async
+  publisher keeps on the connection.
+
 ### Breaking: the observation stream is created as a work queue
 
 - `public:` The observer creates a missing stream with work-queue retention: an event is deleted once

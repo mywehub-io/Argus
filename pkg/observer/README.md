@@ -8,7 +8,8 @@ Synchronous, thread-safe wrapper over NATS JetStream for emitting Argus observat
 [Argus events](../event/README.md). By default every `Emit` call publishes synchronously and
 returns the actual delivery result, so callers know immediately whether the event reached the
 broker. In async mode (`WithAsync`) `Emit` queues the event and returns at once, so a slow
-OBSERVATION stream never slows the caller.
+OBSERVATION stream never slows the caller. `WithAsyncGroups` sends the queued events in
+[groups](#sending-events-in-groups), which costs the NATS servers less.
 
 ## Quick start
 
@@ -72,7 +73,52 @@ Error return values:
 Marks the observer as closed. Subsequent `Emit` calls return `ErrObserverClosed`. In async mode it
 then waits for queued events to be published, until `ctx` ends or, when `ctx` has no deadline,
 `CloseFlushTimeout`, and returns the context error if events were left. Safe to call multiple
-times — idempotent via `sync.Once`.
+times — idempotent via `sync.Once`. Close the observer before its NATS connection.
+
+## Sending events in groups
+
+A stream with replicas exchanges messages between its servers for every event it stores by itself.
+For small events that is most of the work, and it is hardly more for several events that arrive
+together. With `WithAsyncGroups` the first event of a group waits a few milliseconds for others, and up
+to 64 events are sent together, in the order they were emitted:
+
+```go
+opts := observer.DefaultOptions().
+    WithAsync(10_000).
+    WithAsyncGroups(10 * time.Millisecond)
+```
+
+| | One by one (default) | In groups |
+|---|---|---|
+| When an event is stored | At once | Up to the wait later |
+| Order | Events can overtake each other | Kept, but for events that are sent again |
+| The server does not answer | Sent once more, then counted as failed | Sent again until it is stored. While the stream stores nothing none is given up: events wait, and one that finds the queue full is dropped |
+| The stream is full, or the server busy | Counted as failed | Sent again until there is room, in the same way |
+| An event gets no answer while others are stored | Counted as failed | Counted as failed after three tries |
+| The server refuses an event for good | Counted as failed | Counted as failed |
+| The process is killed | Queued events are lost | The same, and the events of the last group |
+
+While the stream stores nothing, the observer keeps trying with single events, so an outage costs
+little. It logs `Argus observation stream stores no events; keeping them and trying again` at most once
+per `DropLogInterval`, and `Argus observation stream stores events again` when it is over
+(`pkg/observer/groups.go`).
+
+### `SendNow(obs)`
+
+Sends the events emitted so far without waiting for others to join them, and returns a channel that
+closes once they are handed to the NATS connection. Use it before you publish something that must not
+overtake them: what you publish on the same connection afterwards reaches the server after them. Set a
+limit of your own, because events wait while the stream stores nothing.
+
+```go
+select {
+case <-observer.SendNow(obs):
+case <-time.After(250 * time.Millisecond):
+}
+```
+
+To make events leave early, call it and ignore the channel. It does nothing on an observer that does
+not send in groups: the channel is closed from the start.
 
 ## `NewObserver`
 
@@ -103,9 +149,10 @@ All fields have defaults; call `DefaultOptions()` to start.
 | `StreamMaxAge` | 30 days | How long the stream keeps an event nobody has handled |
 | `StreamMaxMsgs` | 3 000 000 | Maximum events stored in the stream. An existing stream is brought to it at start |
 | `StreamMaxBytes` | 4 GiB | Maximum size of the stream on disk. An existing stream is brought to it at start |
-| `PublishTimeout` | 5 s | Time an event has to be stored. If the server has not answered after half of it, the event is sent once more under the same message ID |
+| `PublishTimeout` | 5 s | Time an event has to be stored. If the server has not answered after half of it, the event is sent once more under the same message ID. In groups it is only the wait for an answer: half of it for each try |
 | `AsyncQueueSize` | 0 (sync) | Above 0, async mode with a queue of this many events (`WithAsync`) |
-| `AsyncWorkers` | 4 | Goroutines publishing queued events. Events can reach the stream out of order |
+| `AsyncWorkers` | 4 | Goroutines publishing queued events. Events can reach the stream out of order. In groups: how many groups can wait for their answers at once |
+| `AsyncGroupWait` | 0 (off) | In async mode, how long the first event of a group waits for others (`WithAsyncGroups`). See [Sending events in groups](#sending-events-in-groups) |
 | `DropLogInterval` | 30 s | Least time between two "events lost" log lines |
 | `CloseFlushTimeout` | 5 s | How long `Close` waits for the queue when `ctx` has no deadline |
 

@@ -29,7 +29,8 @@ type Options struct {
 	StreamMaxBytes int64
 
 	// PublishTimeout is the timeout for publishing an event to JetStream. An event the server has
-	// not answered after half of it is sent once more, under the same message ID.
+	// not answered after half of it is sent once more, under the same message ID. With AsyncGroupWait
+	// it only bounds the wait for an answer: half of it for each try.
 	// Default: 5 seconds
 	PublishTimeout time.Duration
 
@@ -40,6 +41,17 @@ type Options struct {
 
 	// AsyncWorkers is how many goroutines publish queued events. Default: 4.
 	AsyncWorkers int
+
+	// AsyncGroupWait makes async mode send events in groups: the first event of a group waits up to
+	// this long for others, and they are sent together, in order. Storing them then costs the NATS
+	// servers less; 10 ms is a good value. An event is stored that much later, so send the events
+	// before anything that must not overtake them (SendNow).
+	//
+	// An event the stream did not store is sent again, and none is given up while the stream is full or
+	// stores nothing: the events wait, and those that find the queue full are dropped.
+	//
+	// 0 (default) sends every event by itself.
+	AsyncGroupWait time.Duration
 
 	// DropLogInterval is the least time between two log lines about dropped or failed events.
 	// Default: 30 seconds.
@@ -73,6 +85,13 @@ func DefaultOptions() Options {
 // WithAsync turns on async mode with a queue of queueSize events (see AsyncQueueSize).
 func (o Options) WithAsync(queueSize int) Options {
 	o.AsyncQueueSize = queueSize
+	return o
+}
+
+// WithAsyncGroups makes async mode send events in groups, the first of which waits up to wait for the
+// others (see AsyncGroupWait).
+func (o Options) WithAsyncGroups(wait time.Duration) Options {
+	o.AsyncGroupWait = wait
 	return o
 }
 
